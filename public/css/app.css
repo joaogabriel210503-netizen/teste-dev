@@ -196,3 +196,19 @@ a.mo-oc { color: inherit; }
 .ap-registro header small { margin-left: auto; color: var(--ink-3); }
 .ap-registro p { margin: 0; color: var(--ink-2); }
 .ap-registro p strong { color: var(--ink); }
+.selo-destaque { background: var(--marca); color: var(--superficie); }
+.mo-ler-todos { margin-bottom: 12px; }
+.mo-avisos { display: grid; gap: 12px; }
+.mo-aviso { display: grid; grid-template-columns: auto 1fr; gap: 12px; padding: 14px 16px; border: 1px solid var(--linha); border-radius: var(--raio); background: var(--superficie); }
+.mo-aviso.novo { border-color: var(--marca); }
+.mo-aviso.tipo-prazo-1h { background: var(--aviso-wash); border-color: var(--aviso-linha); }
+.mo-aviso-ic { color: var(--ink-3); padding-top: 2px; }
+.mo-aviso.tipo-prazo-1h .mo-aviso-ic { color: var(--aviso-texto); }
+.mo-aviso.tipo-aprovado .mo-aviso-ic { color: var(--luz-forte); }
+.mo-aviso.tipo-recusado .mo-aviso-ic { color: var(--perigo-texto); }
+.mo-aviso-corpo { display: grid; gap: 6px; }
+.mo-aviso-corpo header { display: flex; align-items: center; gap: 8px; }
+.mo-aviso-corpo p { margin: 0; color: var(--ink-2); }
+.mo-aviso-corpo small { color: var(--ink-3); }
+.mo-aviso-acoes { display: flex; flex-wrap: wrap; gap: 8px; }
+.mo-aviso-acoes form { margin: 0; }

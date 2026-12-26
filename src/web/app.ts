@@ -6,12 +6,14 @@ import { fileURLToPath } from 'node:url';
 import type { Banco } from '../banco.ts';
 import type { Config } from '../config.ts';
 import { agendamentoDoApartamento, agendar, cancelar, listarAgendamentos, ocupacoesVisiveis } from '../agendamentos.ts';
+import { abrirAviso, avisosDoMorador, lerTodos, naoLidos, pedidoParaPortaria } from '../avisos.ts';
+import { linkDaPortaria, telefoneDaPortaria } from '../dominio/avisos.ts';
 import { aprovar, pedidoParaDecidir, pedidosPendentes, recusar, registroDeDecisoes } from '../aprovacao.ts';
 import { diaValido, hhmm, localDe, minutosDe } from '../dominio/tempo.ts';
 import { buscarPorEmail, papelInicial, type Pessoa } from '../pessoas.ts';
 import { conferirSenha, HASH_FALSO } from '../senha.ts';
 import { criarSessao, DURACAO_SESSAO_MS, encerrarSessao, pessoaDaSessao } from '../sessoes.ts';
-import { abasDoAprovador, abasDoMorador, telaAgenda, telaAgendamento, telaAgendar, telaMeus, telaConta, telaEntrar, telaDecisoes, telaErro, telaPedido, telaPendentes } from './visoes.ts';
+import { abasDoAprovador, abasDoMorador, telaAvisos, telaAgenda, telaAgendamento, telaAgendar, telaMeus, telaConta, telaEntrar, telaDecisoes, telaErro, telaPedido, telaPendentes } from './visoes.ts';
 
 export type Opcoes = { db: Banco; config: Config; agora: () => Date; cookieSeguro: boolean };
 
@@ -136,16 +138,17 @@ export function criarApp(op: Opcoes): RequestListener {
     // Daqui para baixo, só com sessão.
     if (!pessoa) return redirecionar(res, '/entrar');
     const papel = papelInicial(pessoa);
+    const novos = () => naoLidos(db, pessoa.id);
 
     if (caminho === '/conta' && metodo === 'GET') {
-      return responder(res, 200, telaConta(pessoa, papel === 'morador' ? abasDoMorador(null) : abasDoAprovador(null, pedidosPendentes(db).length)));
+      return responder(res, 200, telaConta(pessoa, papel === 'morador' ? abasDoMorador(null, novos()) : abasDoAprovador(null, pedidosPendentes(db).length)));
     }
 
     if (caminho === '/morador/agenda' && metodo === 'GET') {
       if (papel !== 'morador') return redirecionar(res, inicioDe(pessoa));
       const dia = url.searchParams.get('dia');
       return responder(res, 200, telaAgenda({
-        diaEscolhido: dia && diaValido(dia) ? dia : null, agora: op.agora(), cfg: config,
+        diaEscolhido: dia && diaValido(dia) ? dia : null, agora: op.agora(), cfg: config, naoLidos: novos(),
         ocupacoes: (d) => ocupacoesVisiveis(db, d, pessoa), feito: url.searchParams.get('feito') === 'confirmado'
       }));
     }
@@ -153,7 +156,7 @@ export function criarApp(op: Opcoes): RequestListener {
     if (caminho === '/morador/meus' && metodo === 'GET') {
       if (papel !== 'morador' || !pessoa.apartamento) return redirecionar(res, inicioDe(pessoa));
       const visao = url.searchParams.get('visao') === 'apto' ? 'apto' : 'meus';
-      return responder(res, 200, telaMeus({ itens: listarAgendamentos(db, pessoa, visao), visao, apartamento: pessoa.apartamento, agora: op.agora() }));
+      return responder(res, 200, telaMeus({ itens: listarAgendamentos(db, pessoa, visao), visao, apartamento: pessoa.apartamento, agora: op.agora(), naoLidos: novos() }));
     }
 
     const detalhe = /^\/morador\/agendamentos\/([^/]+)$/.exec(caminho);
@@ -164,7 +167,32 @@ export function criarApp(op: Opcoes): RequestListener {
       if (!a) return responder(res, 403, telaErro(403, 'Você não tem acesso a este Agendamento.'));
       const parametro = url.searchParams.get('feito');
       const feito = parametro === 'cancelado' || parametro === 'pendente' ? parametro : undefined;
-      return responder(res, 200, telaAgendamento(a, { agora: op.agora(), pessoaId: pessoa.id, cfg: config, abrirCancelamento: url.searchParams.get('cancelar') === '1', feito }));
+      return responder(res, 200, telaAgendamento(a, { agora: op.agora(), pessoaId: pessoa.id, cfg: config, naoLidos: novos(), abrirCancelamento: url.searchParams.get('cancelar') === '1', feito }));
+    }
+
+    if (caminho === '/morador/avisos' && metodo === 'GET') {
+      if (papel !== 'morador') return redirecionar(res, inicioDe(pessoa));
+      // A folha da Portaria só abre para o responsável pelo pedido, e enquanto ele está pendente.
+      const pedidoDaFolha = pedidoParaPortaria(db, pessoa, url.searchParams.get('portaria') ?? '');
+      const link = pedidoDaFolha ? linkDaPortaria(pedidoDaFolha, config.portaria) : null;
+      return responder(res, 200, telaAvisos({
+        avisos: avisosDoMorador(db, pessoa.id), naoLidos: novos(), portariaConfigurada: config.portaria !== '',
+        folha: link ? { ...link, telefone: telefoneDaPortaria(config.portaria) } : undefined
+      }));
+    }
+
+    if (caminho === '/morador/avisos/ler-todos' && metodo === 'POST') {
+      if (papel !== 'morador') return responder(res, 403, telaErro(403, 'Só um Morador tem avisos.'));
+      lerTodos(db, pessoa.id);
+      return redirecionar(res, '/morador/avisos');
+    }
+
+    const abrir = /^\/morador\/avisos\/([^/]+)\/abrir$/.exec(caminho);
+    if (abrir && metodo === 'POST') {
+      // Aviso de outra pessoa e aviso que não existe recebem a mesma resposta.
+      const r = papel === 'morador' ? abrirAviso(db, pessoa.id, identificador(abrir[1] as string)) : { ok: false as const };
+      if (!r.ok) return responder(res, 403, telaErro(403, 'Você não tem acesso a este aviso.'));
+      return redirecionar(res, r.agendamentoId ? `/morador/agendamentos/${encodeURIComponent(r.agendamentoId)}` : '/morador/avisos');
     }
 
     const cancelamento = /^\/morador\/agendamentos\/([^/]+)\/cancelar$/.exec(caminho);
@@ -174,7 +202,7 @@ export function criarApp(op: Opcoes): RequestListener {
       if (r.ok) return redirecionar(res, `/morador/agendamentos/${encodeURIComponent(idDoAgendamento)}?feito=cancelado`);
       const a = r.status === 422 ? agendamentoDoApartamento(db, idDoAgendamento, pessoa) : null;
       if (!a) return responder(res, r.status, telaErro(r.status, r.mensagem));
-      return responder(res, 422, telaAgendamento(a, { agora: op.agora(), pessoaId: pessoa.id, cfg: config, erro: r.mensagem }));
+      return responder(res, 422, telaAgendamento(a, { agora: op.agora(), pessoaId: pessoa.id, cfg: config, naoLidos: novos(), erro: r.mensagem }));
     }
 
     if (caminho === '/morador/agendar') {

@@ -1,6 +1,6 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { configPadrao } from '../../src/config.ts';
+import { configPadrao, type Config } from '../../src/config.ts';
 import { abrirBanco } from '../../src/banco.ts';
 import { randomUUID } from 'node:crypto';
 import type { Banco } from '../../src/banco.ts';
@@ -11,7 +11,8 @@ import { criarApp } from '../../src/web/app.ts';
 export const AGORA = new Date('2026-12-28T09:00:00-03:00');
 export const SENHA = 'senha-de-teste-123';
 
-export async function iniciar() {
+export async function iniciar(ajustes: Partial<Config> = {}) {
+  const config = { ...configPadrao, ...ajustes };
   const db = abrirBanco(':memory:');
   criarPessoa(db, { nome: 'Marina Duarte', email: 'marina@exemplo.com', apartamento: '304', aprovador: false, senha: SENHA });
   criarPessoa(db, { nome: 'Rafael Duarte', email: 'rafael@exemplo.com', apartamento: '304', aprovador: false, senha: SENHA });
@@ -21,7 +22,7 @@ export async function iniciar() {
   criarPessoa(db, { nome: 'Wagner Teixeira', email: 'wagner@exemplo.com', apartamento: null, aprovador: true, senha: SENHA });
   criarPessoa(db, { nome: 'Visitante', email: 'visitante@exemplo.com', apartamento: null, aprovador: false, senha: SENHA });
   const relogio = { agora: AGORA };
-  const servidor = http.createServer(criarApp({ db, config: configPadrao, agora: () => relogio.agora, cookieSeguro: false }));
+  const servidor = http.createServer(criarApp({ db, config, agora: () => relogio.agora, cookieSeguro: false }));
   await new Promise<void>((ok) => servidor.listen(0, '127.0.0.1', ok));
   const base = `http://127.0.0.1:${(servidor.address() as AddressInfo).port}`;
 
@@ -45,7 +46,7 @@ export async function iniciar() {
     return { ...r, cookie };
   }
 
-  return { pedir, entrar, base, relogio, fechar: () => servidor.close(), db };
+  return { pedir, entrar, base, relogio, config, fechar: () => servidor.close(), db };
 }
 
 /** Grava um Agendamento direto no banco, para preparar cenários que as telas ainda não criam. */

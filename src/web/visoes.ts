@@ -3,6 +3,8 @@ import type { Config } from '../config.ts';
 import type { Pessoa } from '../pessoas.ts';
 import type { DetalheDeAgendamento, ItemDeLista, OcupacaoVisivel } from '../agendamentos.ts';
 import type { PedidoNaFila, RegistroDeDecisao } from '../aprovacao.ts';
+import type { Aviso } from '../avisos.ts';
+import type { LinkDaPortaria } from '../dominio/avisos.ts';
 import { blocosDoDia, diasDaJanela, ehProximo, ocupa, podeCancelar, prazoDeAprovacao, rotuloDoEstado } from '../dominio/agenda.ts';
 import { dataHoraCurta, diaCurto, diaExtenso, diaMes, diaValido, duracaoTexto, faltaTexto, hhmm, horaCurta, instanteDe, localDe, minutosDe } from '../dominio/tempo.ts';
 import { esc, icone, plural } from './html.ts';
@@ -58,14 +60,15 @@ ${o.erro ? `<p class="erro-geral" role="alert">${esc(o.erro)}</p>` : ''}
 </form></main></div>`);
 }
 
-export function abasDoMorador(ativo: 'agenda' | 'meus' | null): Aba[] {
+export function abasDoMorador(ativo: 'agenda' | 'meus' | 'avisos' | null, naoLidos = 0): Aba[] {
   return [
     { rotulo: 'Agenda', icone: 'calendario', href: '/morador/agenda', ativo: ativo === 'agenda' },
-    { rotulo: 'Agendamentos', icone: 'tarefas', href: '/morador/meus', ativo: ativo === 'meus' }
+    { rotulo: 'Agendamentos', icone: 'tarefas', href: '/morador/meus', ativo: ativo === 'meus' },
+    { rotulo: 'Avisos', icone: 'sino', href: '/morador/avisos', ativo: ativo === 'avisos', contagem: naoLidos }
   ];
 }
 
-export function telaAgenda(o: { diaEscolhido: string | null; agora: Date; cfg: Config; ocupacoes: (dia: string) => OcupacaoVisivel[]; feito?: boolean }): string {
+export function telaAgenda(o: { diaEscolhido: string | null; agora: Date; cfg: Config; ocupacoes: (dia: string) => OcupacaoVisivel[]; feito?: boolean; naoLidos?: number }): string {
   const { agora, cfg } = o;
   const dias = diasDaJanela(agora, cfg);
   const hoje = dias[0] as string;
@@ -122,7 +125,7 @@ ${cabecalho}${lotado}${legenda}
     subtitulo: `Quadra de futsal · aberta das ${horaCurta(cfg.abre)} às ${horaCurta(cfg.fecha)}`,
     conteudo,
     rodape: `<a class="btn btn-primario btn-grande" href="/morador/agendar?dia=${dia}">${icone('mais', 18)}Agendar a Quadra</a>`,
-    abas: abasDoMorador('agenda')
+    abas: abasDoMorador('agenda', o.naoLidos)
   }));
 }
 
@@ -166,7 +169,7 @@ const seloDoEstado = (estado: string, fim: Date, agora: Date) => {
   return `<span class="selo selo-${r.tom}">${esc(r.texto)}</span>`;
 };
 
-export function telaMeus(o: { itens: ItemDeLista[]; visao: 'meus' | 'apto'; apartamento: string; agora: Date }): string {
+export function telaMeus(o: { itens: ItemDeLista[]; visao: 'meus' | 'apto'; apartamento: string; agora: Date; naoLidos?: number }): string {
   const { itens, visao, agora } = o;
   const proximos = itens.filter((i) => ehProximo(i.estado, i.fim, agora)).sort((x, y) => x.inicio.getTime() - y.inicio.getTime());
   const anteriores = itens.filter((i) => !ehProximo(i.estado, i.fim, agora)).sort((x, y) => y.inicio.getTime() - x.inicio.getTime());
@@ -191,11 +194,11 @@ export function telaMeus(o: { itens: ItemDeLista[]; visao: 'meus' | 'apto'; apar
     titulo: 'Agendamentos',
     conteudo: `${seg}<div class="mo-espaco"></div>${corpo}`,
     rodape: `<a class="btn btn-primario btn-grande" href="/morador/agendar">${icone('mais', 18)}Agendar a Quadra</a>`,
-    abas: abasDoMorador('meus')
+    abas: abasDoMorador('meus', o.naoLidos)
   }));
 }
 
-export type OpcoesDoDetalhe = { agora: Date; pessoaId: string; cfg: Config; abrirCancelamento?: boolean; erro?: string; feito?: 'cancelado' | 'pendente' };
+export type OpcoesDoDetalhe = { agora: Date; pessoaId: string; cfg: Config; abrirCancelamento?: boolean; erro?: string; feito?: 'cancelado' | 'pendente'; naoLidos?: number };
 
 export function telaAgendamento(a: DetalheDeAgendamento, o: OpcoesDoDetalhe): string {
   const { agora } = o;
@@ -245,8 +248,38 @@ export function telaAgendamento(a: DetalheDeAgendamento, o: OpcoesDoDetalhe): st
     titulo: 'Agendamento',
     conteudo: avisos + ficha + cartoes + folha,
     rodape: rodape || undefined,
-    abas: abasDoMorador(null),
+    abas: abasDoMorador(null, o.naoLidos),
     voltar: '/morador/meus'
+  }));
+}
+
+const ICONE_DO_AVISO: Record<string, string> = { 'prazo-1h': 'alerta', aprovado: 'check', recusado: 'perdido', expirado: 'relogio' };
+
+export type FolhaDaPortaria = LinkDaPortaria & { telefone: string };
+
+export function telaAvisos(o: { avisos: Aviso[]; naoLidos: number; portariaConfigurada: boolean; folha?: FolhaDaPortaria }): string {
+  const cartoes = o.avisos.map((v) => {
+    let acoes = '';
+    if (v.agendamentoId) acoes += `<form method="post" action="/morador/avisos/${esc(v.id)}/abrir"><button class="btn btn-pequeno" type="submit">Ver Agendamento</button></form>`;
+    if (v.tipo === 'prazo-1h' && v.agendamentoPendente && v.agendamentoId && o.portariaConfigurada) {
+      acoes += `<a class="btn btn-pequeno btn-primario" href="/morador/avisos?portaria=${esc(v.agendamentoId)}">${icone('whatsapp', 16)}Falar com a Portaria</a>`;
+    }
+    return `<article class="mo-aviso${v.lido ? '' : ' novo'} tipo-${esc(v.tipo)}"><div class="mo-aviso-ic">${icone((ICONE_DO_AVISO[v.tipo] ?? 'info') as Parameters<typeof icone>[0], 20)}</div>
+<div class="mo-aviso-corpo"><header><strong>${esc(v.titulo)}</strong>${v.lido ? '' : '<span class="selo selo-destaque">Novo</span>'}</header><p>${esc(v.texto)}</p><small>${dataHoraCurta(v.em)}</small><div class="mo-aviso-acoes">${acoes}</div></div></article>`;
+  }).join('');
+  const vazio = '<section class="cartao mo-card"><h3>Nenhum aviso por enquanto</h3><p>Decisões, prazos e expirações dos seus pedidos aparecem aqui, dentro do app.</p><a class="btn" href="/morador/agenda">Ver a agenda</a></section>';
+  const lerTodos = o.naoLidos ? '<form method="post" action="/morador/avisos/ler-todos"><button type="submit" class="btn btn-sutil btn-pequeno mo-ler-todos">Marcar todos como lidos</button></form>' : '';
+  const folha = o.folha
+    ? `<div class="folha-fundo" role="dialog" aria-modal="true" aria-label="Falar com a Portaria"><a class="folha-fora" href="/morador/avisos" aria-label="Fechar"></a>
+<div class="folha"><span class="folha-alca" aria-hidden="true"></span><h2>Falar com a Portaria</h2><p>Portaria: <strong class="num">${esc(o.folha.telefone)}</strong>. A mensagem já vai pronta no WhatsApp:</p>
+<blockquote class="mo-citacao">${esc(o.folha.texto)}</blockquote>
+<a class="btn btn-primario btn-grande btn-bloco" href="${esc(o.folha.url)}" target="_blank" rel="noopener noreferrer">${icone('whatsapp', 18)}Abrir WhatsApp</a>
+<a class="btn btn-grande btn-bloco" href="/morador/avisos">Fechar</a></div></div>`
+    : '';
+  return pagina('Avisos', appCelular({
+    titulo: 'Avisos', subtitulo: o.naoLidos ? plural(o.naoLidos, 'aviso novo', 'avisos novos') : 'Tudo em dia',
+    conteudo: `${lerTodos}<div class="mo-avisos">${o.avisos.length ? cartoes : vazio}</div>${folha}`,
+    abas: abasDoMorador('avisos', o.naoLidos)
   }));
 }
 

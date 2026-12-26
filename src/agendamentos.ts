@@ -1,5 +1,6 @@
 // Casos de uso de Agendamento: checam a permissão, aplicam as regras do domínio e gravam.
 import { randomUUID } from 'node:crypto';
+import { avisarPrazos } from './avisos.ts';
 import type { Banco } from './banco.ts';
 import type { Config } from './config.ts';
 import { ESTADOS_QUE_OCUPAM, podeCancelar, validarPedido, type Agendado, type ErroDePedido, type Pedido, type Periodo } from './dominio/agenda.ts';
@@ -31,6 +32,8 @@ export function agendar(db: Banco, pessoa: Pessoa, papelAtivo: Papel, pedido: Pe
   const agendamento: Agendamento = { id: randomUUID(), moradorId: pessoa.id, apartamento: pessoa.apartamento, inicio: v.inicio, fim: v.fim, estado: v.longo ? 'pendente' : 'confirmado' };
   db.prepare('INSERT INTO agendamentos (id, morador_id, apartamento, inicio, fim, estado, criado_em, justificativa, prazo, prazo_ajuste) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .run(agendamento.id, agendamento.moradorId, agendamento.apartamento, v.inicio.getTime(), v.fim.getTime(), agendamento.estado, agora.getTime(), v.justificativa, v.prazo ? v.prazo.getTime() : null, v.prazoAjuste || null);
+  // Se o pedido já nasce com menos de 1h para o prazo, o aviso de prazo sai na hora do envio.
+  if (v.longo) avisarPrazos(db, agora, cfg, agendamento.id);
   return { ok: true, agendamento };
 }
 
