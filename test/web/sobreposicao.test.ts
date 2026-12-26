@@ -43,7 +43,8 @@ describe('agenda: o que cada um enxerga', () => {
   test('Blocos de outro Apartamento aparecem só como Ocupado, sem nome, Apartamento, e-mail nem identificador', async () => {
     const { texto } = await app.pedir('/morador/agenda?dia=2026-12-31', { cookie: marina });
     assert.match(texto, /<strong>Ocupado<\/strong> <small>18:00–19:30/);
-    assert.equal(texto.match(/Ocupado · continua/g)?.length, 2);
+    // 2 Blocos de continuação do Teodoro (18:30 e 19:00) e 1 da Beatriz (20:00, criada no teste anterior).
+    assert.equal(texto.match(/Ocupado · continua/g)?.length, 3);
     for (const proibido of ['Teodoro', 'Salles', 'teodoro@', 'Apto 103', '103', idTeodoro]) {
       assert.ok(!texto.includes(proibido), `a resposta não pode conter "${proibido}"`);
     }
