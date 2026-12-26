@@ -245,3 +245,127 @@ describe('Rotas públicas e sem efeito: a entrada, a saída e o link do convite'
     assert.equal(fotografia(), antes);
   });
 });
+
+// ---- Lacunas fechadas depois da revisão: papel trocado no meio da sessão em todas as rotas, e as rotas públicas ----
+
+const linkDoConvite = (indice: number) => /\/convite\/[\w-]+/.exec(app.emails[indice]?.texto ?? '')?.[0] as string;
+
+describe('Papel trocado no meio da sessão vale para cada rota, não só para aprovar', () => {
+  /** Uma sessão nova de Helena, com o papel de partida escolhido. */
+  async function sessaoDaHelena(papel: 'aprovador' | 'morador') {
+    const cookie = (await app.entrar('helena@exemplo.com')).cookie;
+    await app.pedir('/papel', { cookie, corpo: { papel } });
+    return { cookie, trocar: (p: string) => app.pedir('/papel', { cookie, corpo: { papel: p } }) };
+  }
+
+  test('cancelar o próprio pedido: recusado como Aprovadora, aceito como Moradora, mesmo sendo a dona', async () => {
+    const s = await sessaoDaHelena('aprovador');
+    const id = semear(app.db, { email: 'helena@exemplo.com', inicio: '2027-01-20T09:00:00-03:00', fim: '2027-01-20T14:00:00-03:00', estado: 'pendente', justificativa: 'Reunião', prazo: '2027-01-19T09:00:00-03:00' });
+    const cancelar = () => app.pedir(`/morador/agendamentos/${id}/cancelar`, { cookie: s.cookie, corpo: {} });
+    assert.equal((await cancelar()).status, 403);
+    assert.equal(estadoDe(id), 'pendente');
+    await s.trocar('morador');
+    assert.equal((await cancelar()).status, 303);
+    assert.equal(estadoDe(id), 'cancelado');
+  });
+
+  test('recusar: aceito como Aprovadora, recusado como Moradora, e de volta', async () => {
+    const s = await sessaoDaHelena('morador');
+    const id = pedidoDeBeatriz('2027-01-21');
+    const recusar = () => app.pedir(`/aprovador/pedidos/${id}/recusar`, { cookie: s.cookie, corpo: { obs: 'Não dá nessa data.' } });
+    assert.equal((await recusar()).status, 403);
+    assert.equal(estadoDe(id), 'pendente');
+    await s.trocar('aprovador');
+    assert.equal((await recusar()).status, 303);
+    assert.equal(estadoDe(id), 'recusado');
+  });
+
+  test('cadastrar Moradores, reenviar convite e dar ou tirar o papel: só no papel de Aprovadora', async () => {
+    const s = await sessaoDaHelena('morador');
+    const novo = { nome: 'Carla Dias', email: 'carla@exemplo.com', apartamento: '808' };
+    assert.equal((await app.pedir('/aprovador/moradores', { cookie: s.cookie, corpo: novo })).status, 403);
+    assert.equal(app.db.prepare("SELECT 1 FROM pessoas WHERE email = 'carla@exemplo.com'").get(), undefined);
+    await s.trocar('aprovador');
+    assert.equal((await app.pedir('/aprovador/moradores', { cookie: s.cookie, corpo: novo })).status, 303);
+    const carla = idDe('carla@exemplo.com');
+    assert.equal((await app.pedir(`/aprovador/moradores/${carla}/convite`, { cookie: s.cookie, corpo: {} })).status, 303);
+    await s.trocar('morador');
+    assert.equal((await app.pedir(`/aprovador/moradores/${carla}/convite`, { cookie: s.cookie, corpo: {} })).status, 403);
+    assert.equal((await app.pedir(`/aprovador/moradores/${carla}/papel/dar`, { cookie: s.cookie, corpo: {} })).status, 403);
+    assert.equal((app.db.prepare("SELECT aprovador FROM pessoas WHERE email = 'carla@exemplo.com'").get() as { aprovador: number }).aprovador, 0);
+  });
+
+  test('ler Avisos: só no papel de Moradora', async () => {
+    const s = await sessaoDaHelena('aprovador');
+    assert.equal((await app.pedir('/morador/avisos/ler-todos', { cookie: s.cookie, corpo: {} })).status, 403);
+    await s.trocar('morador');
+    assert.equal((await app.pedir('/morador/avisos/ler-todos', { cookie: s.cookie, corpo: {} })).status, 303);
+  });
+});
+
+describe('Papel certo nas rotas de Avisos e de tirar o papel: o efeito vale só para quem deve', () => {
+  test('ler todos e abrir um Aviso marcam só os Avisos de quem pediu', async () => {
+    const inserir = (id: string, email: string) => app.db.prepare("INSERT INTO avisos (id, pessoa_id, agendamento_id, tipo, titulo, texto, lido, criado_em) VALUES (?, ?, NULL, 'aprovado', 'Aprovado', 'ok', 0, 0)").run(id, idDe(email));
+    inserir('m1', 'marina@exemplo.com'); inserir('m2', 'marina@exemplo.com'); inserir('b1', 'beatriz@exemplo.com');
+    const lido = (id: string) => (app.db.prepare('SELECT lido FROM avisos WHERE id = ?').get(id) as { lido: number }).lido;
+    assert.equal((await app.pedir('/morador/avisos/m1/abrir', { cookie: quem.marina, corpo: {} })).status, 303);
+    assert.deepEqual([lido('m1'), lido('m2'), lido('b1')], [1, 0, 0]);
+    assert.equal((await app.pedir('/morador/avisos/ler-todos', { cookie: quem.marina, corpo: {} })).status, 303);
+    assert.deepEqual([lido('m1'), lido('m2'), lido('b1')], [1, 1, 0], 'o Aviso de Beatriz fica como estava');
+  });
+
+  test('um Aprovador tira o papel de outro, e ele volta a ser Morador', async () => {
+    const alvo = idDe('beatriz@exemplo.com');
+    assert.equal((await app.pedir(`/aprovador/moradores/${alvo}/papel/dar`, { cookie: quem.wagner, corpo: {} })).status, 303);
+    assert.equal((await app.pedir(`/aprovador/moradores/${alvo}/papel/tirar`, { cookie: quem.wagner, corpo: {} })).status, 303);
+    assert.equal((app.db.prepare('SELECT aprovador FROM pessoas WHERE id = ?').get(alvo) as { aprovador: number }).aprovador, 0);
+  });
+});
+
+describe('Rotas públicas: entrada, saída e o link do convite', () => {
+  test('entrar: a senha errada e quem ainda não criou a senha recebem a mesma recusa, sem sessão', async () => {
+    const errada = await app.pedir('/entrar', { corpo: { email: 'marina@exemplo.com', senha: 'errada-errada' } });
+    const inexistente = await app.pedir('/entrar', { corpo: { email: 'ninguem@exemplo.com', senha: 'qualquer-coisa' } });
+    assert.equal(errada.status, 200);
+    assert.equal(errada.cookies.length, 0);
+    assert.equal(errada.texto.match(/E-mail ou senha incorretos[^<]*/)?.[0], inexistente.texto.match(/E-mail ou senha incorretos[^<]*/)?.[0]);
+
+    await app.pedir('/aprovador/moradores', { cookie: quem.wagner, corpo: { nome: 'Pedro Lima', email: 'pedro@exemplo.com', apartamento: '909' } });
+    for (const senha of ['!', '', 'qualquer-coisa']) {
+      const r = await app.pedir('/entrar', { corpo: { email: 'pedro@exemplo.com', senha } });
+      assert.equal(r.status, 200, `senha "${senha}"`);
+      assert.equal(r.cookies.length, 0);
+    }
+  });
+
+  test('sair: sem sessão volta para a entrada, e com sessão encerra só a sessão de quem saiu', async () => {
+    assert.equal((await app.pedir('/sair', { corpo: {} })).local, '/entrar');
+    const a = (await app.entrar('teodoro@exemplo.com')).cookie;
+    const b = (await app.entrar('teodoro@exemplo.com')).cookie;
+    assert.equal((await app.pedir('/sair', { cookie: a, corpo: {} })).local, '/entrar');
+    assert.equal((await app.pedir('/morador/agenda', { cookie: a })).local, '/entrar', 'a sessão que saiu não vale mais');
+    assert.notEqual((await app.pedir('/morador/agenda', { cookie: b })).local, '/entrar', 'a outra sessão continua');
+  });
+
+  test('o link do convite: um token errado, usado ou vencido recebe 410, e nada muda para quem tem sessão ou não', async () => {
+    await app.pedir('/aprovador/moradores', { cookie: quem.wagner, corpo: { nome: 'Rita Alves', email: 'rita@exemplo.com', apartamento: '505' } });
+    const link = linkDoConvite(app.emails.length - 1);
+    const senha = { senha: 'uma-senha-bem-longa', confirmacao: 'uma-senha-bem-longa' };
+    const antes = fotografia();
+    for (const falso of ['/convite/token-que-nao-existe', '/convite/%E0%A4%A']) {
+      assert.equal((await app.pedir(falso, { corpo: senha })).status, 410, falso);
+    }
+    assert.equal(fotografia(), antes, 'um token inventado não muda nada');
+
+    assert.equal((await app.pedir(link, { corpo: senha })).status, 303, 'o link certo cria a senha');
+    assert.equal((await app.pedir(link, { corpo: { senha: 'outra-senha-bem-longa', confirmacao: 'outra-senha-bem-longa' } })).status, 410, 'o link só vale uma vez');
+    assert.equal((await app.entrar('rita@exemplo.com', 'uma-senha-bem-longa')).status, 303, 'a senha do primeiro uso é a que vale');
+  });
+
+  test('a origem de outro site é recusada, não só a origem ausente', async () => {
+    const antes = fotografia();
+    const r = await app.pedir('/aprovador/moradores', { cookie: quem.wagner, corpo: { nome: 'Z', email: 'z@exemplo.com', apartamento: '1' }, origem: 'https://evil.example' });
+    assert.equal(r.status, 403);
+    assert.equal(fotografia(), antes);
+  });
+});
