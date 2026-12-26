@@ -1,8 +1,8 @@
 // Telas, em HTML renderizado no servidor. Classes e textos seguem o protótipo; as cores vêm dos tokens do tema em public/css/app.css.
 import type { Config } from '../config.ts';
 import type { Pessoa } from '../pessoas.ts';
-import { blocosDoDia, diasDaJanela } from '../dominio/agenda.ts';
-import { diaCurto, diaExtenso, diaMes, horaCurta } from '../dominio/tempo.ts';
+import { blocosDoDia, diasDaJanela, type Ocupacao } from '../dominio/agenda.ts';
+import { diaCurto, diaExtenso, diaMes, duracaoTexto, hhmm, horaCurta, localDe, minutosDe } from '../dominio/tempo.ts';
 import { esc, icone, plural } from './html.ts';
 
 type Aba = { rotulo: string; icone: Parameters<typeof icone>[0]; href: string; ativo: boolean };
@@ -27,16 +27,17 @@ ${corpo}
 </html>`;
 }
 
-function appCelular(o: { titulo: string; subtitulo?: string; conteudo: string; abas: Aba[]; voltar?: string }): string {
+function appCelular(o: { titulo: string; subtitulo?: string; conteudo: string; abas: Aba[]; voltar?: string; rodape?: string }): string {
   const nav = o.abas.length
     ? `<nav class="cel-nav" aria-label="Abas">${o.abas.map((a) => `<a href="${esc(a.href)}"${a.ativo ? ' class="ativo" aria-current="page"' : ''}>${icone(a.icone, 24)}<span>${esc(a.rotulo)}</span></a>`).join('')}</nav>`
     : '';
   const esquerda = o.voltar ? `<a href="${esc(o.voltar)}" class="cel-voltar" aria-label="Voltar">${icone('voltar', 24)}</a>` : '';
-  return `<div class="cel${o.abas.length ? ' com-abas' : ''}">
+  return `<div class="cel${o.abas.length ? ' com-abas' : ''}${o.rodape ? ' com-rodape' : ''}">
 <header class="cel-topo"><div class="cel-topo-lado">${esquerda}</div><span class="cel-titulo" aria-hidden="true">${esc(o.titulo)}</span>
 <div class="cel-topo-lado cel-topo-acoes"><a class="btn-icone" href="/conta" aria-label="Minha conta">${icone('usuario', 22)}</a></div></header>
 <main class="cel-conteudo"><div class="cel-titulo-grande"><h1>${esc(o.titulo)}</h1>${o.subtitulo ? `<p>${esc(o.subtitulo)}</p>` : ''}</div>
 ${o.conteudo}</main>
+${o.rodape ? `<div class="cel-rodape">${o.rodape}</div>` : ''}
 ${nav}
 </div>`;
 }
@@ -59,7 +60,7 @@ export function abasDoMorador(ativo: 'agenda'): Aba[] {
   return [{ rotulo: 'Agenda', icone: 'calendario', href: '/morador/agenda', ativo: ativo === 'agenda' }];
 }
 
-export function telaAgenda(o: { diaEscolhido: string | null; agora: Date; cfg: Config }): string {
+export function telaAgenda(o: { diaEscolhido: string | null; agora: Date; cfg: Config; moradorId: string; ocupacoes: (dia: string) => Ocupacao[]; feito?: boolean }): string {
   const { agora, cfg } = o;
   const dias = diasDaJanela(agora, cfg);
   const hoje = dias[0] as string;
@@ -82,14 +83,24 @@ export function telaAgenda(o: { diaEscolhido: string | null; agora: Date; cfg: C
     ? `<span class="btn-icone" aria-label="Próxima semana" aria-disabled="true">${icone('avancar')}</span>`
     : `<a class="btn-icone" href="${link(paginaAtual + 1)}" aria-label="Próxima semana">${icone('avancar')}</a>`;
 
-  const blocos = blocosDoDia(dia, agora, cfg);
+  const blocos = blocosDoDia(dia, agora, cfg, o.ocupacoes(dia));
   const livres = blocos.filter((b) => b.situacao === 'livre').length;
-  const linhas = blocos.map((b) => b.situacao === 'livre'
-    ? `<li><div class="mo-bloco mo-livre"><span class="mo-hora num">${b.rotulo}</span><span class="mo-txt">Livre</span></div></li>`
-    : `<li><div class="mo-bloco mo-passou"><span class="mo-hora num">${b.rotulo}</span><span class="mo-txt">Encerrado</span></div></li>`).join('');
+  const linhas = blocos.map((b) => {
+    const hora = `<span class="mo-hora num">${b.rotulo}</span>`;
+    if (b.situacao === 'livre') {
+      return `<li><a class="mo-bloco mo-livre" href="/morador/agendar?dia=${dia}&amp;ini=${b.rotulo}">${hora}<span class="mo-txt">Livre</span>${icone('mais', 18)}</a></li>`;
+    }
+    if (b.situacao === 'passou') return `<li><div class="mo-bloco mo-passou">${hora}<span class="mo-txt">Encerrado</span></div></li>`;
+    const oc = b.ocupacao as Ocupacao;
+    const meu = oc.moradorId === o.moradorId;
+    const faixa = `${hhmm(localDe(oc.inicio).minutos)}–${hhmm(localDe(oc.fim).minutos)}`;
+    const nome = meu ? 'Seu Agendamento' : 'Ocupado';
+    const txt = b.primeiro ? `<strong>${nome}</strong> <small>${faixa}</small>` : `<small>${nome} · continua</small>`;
+    return `<li><div class="mo-bloco mo-oc mo-conf${meu ? ' mo-meu' : ''}">${hora}<span class="mo-txt">${txt}</span></div></li>`;
+  }).join('');
 
   const cabecalho = `<div class="mo-dia-cab"><h2>${esc(diaExtenso(dia))}${dia === hoje ? ' <span class="selo selo-apoio">Hoje</span>' : ''}</h2><p>${livres ? `${plural(livres, 'Bloco livre', 'Blocos livres')} de 30 minutos` : 'Nenhum Bloco livre neste dia'}</p></div>`;
-  const conteudo = `<section class="mo-semana-bloco"><div class="mo-semana">${anterior}<span>${diaMes(semana[0] as string)} a ${diaMes(semana[semana.length - 1] as string)}</span>${proxima}</div><div class="mo-dias">${chips}</div></section>
+  const conteudo = `${o.feito ? '<p class="alerta-ok" role="status">Agendamento confirmado.</p>' : ''}<section class="mo-semana-bloco"><div class="mo-semana">${anterior}<span>${diaMes(semana[0] as string)} a ${diaMes(semana[semana.length - 1] as string)}</span>${proxima}</div><div class="mo-dias">${chips}</div></section>
 ${cabecalho}
 <p class="mo-fechada">Fechada até ${horaCurta(cfg.abre)}</p><ul class="mo-blocos">${linhas}</ul><p class="mo-fechada">Fechada a partir das ${horaCurta(cfg.fecha)}</p>`;
 
@@ -97,9 +108,38 @@ ${cabecalho}
     titulo: 'Agenda',
     subtitulo: `Quadra de futsal · aberta das ${horaCurta(cfg.abre)} às ${horaCurta(cfg.fecha)}`,
     conteudo,
+    rodape: `<a class="btn btn-primario btn-grande" href="/morador/agendar?dia=${dia}">${icone('mais', 18)}Agendar a Quadra</a>`,
     abas: abasDoMorador('agenda')
   }));
 }
+
+export type Rascunho = { dia: string; ini: string; fim: string };
+
+export function telaAgendar(o: { rascunho: Rascunho; erro?: string; apartamento: string; cfg: Config }): string {
+  const { rascunho: f, cfg } = o;
+  const mi = minutosDe(f.ini);
+  const mf = minutosDe(f.fim);
+  const duracao = mi !== null && mf !== null && mf > mi ? mf - mi : 0;
+  const resumo = duracao && duracao <= cfg.limiteMin
+    ? `<div class="mo-resumo">${icone('check', 20)}<div><strong>${duracaoTexto(duracao)}: confirma na hora</strong><p>Até ${duracaoTexto(cfg.limiteMin)} não precisa de Aprovação.</p></div></div>`
+    : '';
+  const form = `${o.erro ? `<p class="erro-geral" role="alert">${esc(o.erro)}</p>` : ''}
+<div class="campo"><label for="mo-dia">Dia</label><input id="mo-dia" name="dia" type="date" value="${esc(f.dia)}"></div>
+<div class="mo-par"><div class="campo"><label for="mo-ini">Início</label><input id="mo-ini" name="ini" type="time" step="${cfg.bloco * 60}" value="${esc(f.ini)}"></div>
+<div class="campo"><label for="mo-fim">Fim</label><input id="mo-fim" name="fim" type="time" step="${cfg.bloco * 60}" value="${esc(f.fim)}"></div></div>
+<p class="mo-dica">Blocos de ${cfg.bloco} minutos (18:00, 18:30…), das ${hhmm(cfg.abre)} às ${hhmm(cfg.fecha)}, até ${cfg.janelaDias} dias à frente.</p>
+${resumo}`;
+  const tela = appCelular({
+    titulo: 'Agendar a Quadra',
+    subtitulo: `Apto ${o.apartamento} · um Agendamento por dia, somando todos os Moradores do Apartamento.`,
+    conteudo: form,
+    voltar: '/morador/agenda',
+    rodape: `<button type="submit" class="btn btn-primario btn-grande">${icone('check', 18)}Confirmar Agendamento</button>`,
+    abas: []
+  });
+  return pagina('Agendar a Quadra', `<form class="mo-envolve" method="post" action="/morador/agendar" novalidate>${tela}</form>`);
+}
+
 
 export function telaPendentes(): string {
   return pagina('Pendentes', appCelular({

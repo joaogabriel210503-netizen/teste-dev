@@ -13,6 +13,8 @@ const CAMINHOS: Record<string, string> = {
   voltar: '<path d="m14.5 5.5-6.5 6.5 6.5 6.5"/>',
   avancar: '<path d="m9.5 5.5 6.5 6.5-6.5 6.5"/>',
   relogio: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  mais: '<path d="M12 5v14M5 12h14"/>',
+  check: '<circle cx="12" cy="12" r="8.5"/><path d="m8.5 12.3 2.4 2.4 4.6-5"/>',
   sair: '<path d="M10 4.5H6.5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2H10M15 8l4 4-4 4M19 12H9.5"/>'
 };
 

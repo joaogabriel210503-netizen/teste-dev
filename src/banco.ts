@@ -21,6 +21,16 @@ export function abrirBanco(arquivo: string): Banco {
       pessoa_id TEXT NOT NULL REFERENCES pessoas(id),
       expira_em INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS agendamentos (
+      id TEXT PRIMARY KEY,
+      morador_id TEXT NOT NULL REFERENCES pessoas(id),
+      apartamento TEXT NOT NULL,
+      inicio INTEGER NOT NULL,
+      fim INTEGER NOT NULL,
+      estado TEXT NOT NULL,
+      criado_em INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS agendamentos_inicio ON agendamentos(inicio);
   `);
   return db;
 }

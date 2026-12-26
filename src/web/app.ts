@@ -5,11 +5,12 @@ import { extname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Banco } from '../banco.ts';
 import type { Config } from '../config.ts';
-import { diaValido } from '../dominio/tempo.ts';
+import { agendar, ocupacoesDoDia } from '../agendamentos.ts';
+import { diaValido, hhmm, localDe, minutosDe } from '../dominio/tempo.ts';
 import { buscarPorEmail, papelInicial, type Pessoa } from '../pessoas.ts';
 import { conferirSenha, HASH_FALSO } from '../senha.ts';
 import { criarSessao, DURACAO_SESSAO_MS, encerrarSessao, pessoaDaSessao } from '../sessoes.ts';
-import { abasDoMorador, telaAgenda, telaConta, telaEntrar, telaErro, telaPendentes } from './visoes.ts';
+import { abasDoMorador, telaAgenda, telaAgendar, telaConta, telaEntrar, telaErro, telaPendentes } from './visoes.ts';
 
 export type Opcoes = { db: Banco; config: Config; agora: () => Date; cookieSeguro: boolean };
 
@@ -137,7 +138,38 @@ export function criarApp(op: Opcoes): RequestListener {
     if (caminho === '/morador/agenda' && metodo === 'GET') {
       if (papel !== 'morador') return redirecionar(res, inicioDe(pessoa));
       const dia = url.searchParams.get('dia');
-      return responder(res, 200, telaAgenda({ diaEscolhido: dia && diaValido(dia) ? dia : null, agora: op.agora(), cfg: config }));
+      // Por enquanto a agenda mostra só os Agendamentos do próprio Morador; os dos outros chegam com a sobreposição.
+      const meus = (d: string) => ocupacoesDoDia(db, d).filter((o) => o.moradorId === pessoa.id);
+      return responder(res, 200, telaAgenda({
+        diaEscolhido: dia && diaValido(dia) ? dia : null, agora: op.agora(), cfg: config,
+        moradorId: pessoa.id, ocupacoes: meus, feito: url.searchParams.get('feito') === 'confirmado'
+      }));
+    }
+
+    if (caminho === '/morador/agendar') {
+      if (papel !== 'morador' || !pessoa.apartamento) {
+        if (metodo === 'GET') return redirecionar(res, inicioDe(pessoa));
+        return responder(res, 403, telaErro(403, 'Só um Morador pode agendar a Quadra.'));
+      }
+      if (metodo === 'GET') {
+        const dia = url.searchParams.get('dia');
+        const ini = url.searchParams.get('ini') ?? '';
+        const mi = minutosDe(ini);
+        const fimSugerido = url.searchParams.get('fim') ?? (mi !== null ? hhmm(Math.min(mi + 60, config.fecha)) : '');
+        return responder(res, 200, telaAgendar({
+          rascunho: { dia: dia && diaValido(dia) ? dia : localDe(op.agora()).dia, ini, fim: fimSugerido },
+          apartamento: pessoa.apartamento, cfg: config
+        }));
+      }
+      if (metodo === 'POST') {
+        const corpo = await lerCorpo(req);
+        if (!corpo) return responder(res, 413, telaErro(413, 'Pedido grande demais.'));
+        // Só dia, início e fim vêm do formulário. Quem agenda e de qual Apartamento vem da sessão.
+        const pedido = { dia: corpo.get('dia') ?? '', ini: corpo.get('ini') ?? '', fim: corpo.get('fim') ?? '' };
+        const r = agendar(db, pessoa, papel, pedido, op.agora(), config);
+        if (!r.ok) return responder(res, r.status, telaAgendar({ rascunho: pedido, erro: r.mensagem, apartamento: pessoa.apartamento, cfg: config }));
+        return redirecionar(res, `/morador/agenda?dia=${pedido.dia}&feito=confirmado`);
+      }
     }
 
     if (caminho === '/aprovador/pendentes' && metodo === 'GET') {

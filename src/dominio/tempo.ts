@@ -67,3 +67,20 @@ export function diaMes(dia: string): string {
   const [, m, d] = partes(dia);
   return `${doisDigitos(d)}/${doisDigitos(m)}`;
 }
+
+/** "18:30" vira 1110; qualquer coisa que não seja HH:MM de um dia (00:00 a 23:59) vira null. */
+export function minutosDe(texto: string): number | null {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(texto.trim());
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  return h <= 23 && min <= 59 ? h * 60 + min : null;
+}
+
+/** 180 vira "3h", 150 vira "2h30", 30 vira "30 min". */
+export function duracaoTexto(minutos: number): string {
+  const h = Math.floor(minutos / 60);
+  const m = minutos % 60;
+  if (h && m) return `${h}h${doisDigitos(m)}`;
+  return h ? `${h}h` : `${m} min`;
+}
