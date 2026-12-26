@@ -1,7 +1,8 @@
 // Regras do cadastro de Moradores e do convite por e-mail. Sem banco, rede nem tela.
 export const DIAS_DO_CONVITE = 7;
 
-const EMAIL_VALIDO = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+// Sem espaço, vírgula, ponto e vírgula, aspas nem < >: o campo é um endereço só, nunca uma lista nem "Nome <endereço>".
+const EMAIL_VALIDO = /^[^@\s,;<>"]+@[^@\s,;<>"]+\.[^@\s,;<>"]+$/;
 const MAX_NOME = 100;
 const MAX_APARTAMENTO = 20;
 const MAX_EMAIL = 254;

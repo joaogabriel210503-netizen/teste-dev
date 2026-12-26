@@ -19,6 +19,10 @@ const enviarEmail = process.env.RESEND_API_KEY && process.env.QUADRA_EMAIL_DE
 // O endereço público do app, para o link do convite: sem barra no fim.
 const urlBase = (process.env.QUADRA_URL_BASE ?? `http://${host}:${porta}`).replace(/\/+$/, '');
 
+if (cookieSeguro && !urlBase.startsWith('https://')) {
+  console.warn('Atenção: QUADRA_URL_BASE não é https. O link do convite, que leva o token, sairia por http. Defina QUADRA_URL_BASE com o endereço https do app.');
+}
+
 http.createServer(criarApp({ db, config, agora: () => new Date(), cookieSeguro, enviarEmail, urlBase })).listen(porta, host, () => {
   console.log(`Jogo Marcado em http://${host}:${porta}`);
 });

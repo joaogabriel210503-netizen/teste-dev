@@ -1,13 +1,12 @@
 // Cadastro de Moradores e convite por e-mail. O token do convite é aleatório e o banco guarda só o hash dele.
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import type { Papel } from './agendamentos.ts';
 import type { Banco } from './banco.ts';
 import type { Config } from './config.ts';
 import { conviteVenceu, emailDoConvite, validarCadastro, validarSenhaNova, vencimentoDoConvite } from './dominio/cadastro.ts';
 import type { EnviarEmail } from './email.ts';
 import { buscarPorId, criarPessoaConvidada, type Pessoa } from './pessoas.ts';
 import { gerarHash, SEM_SENHA } from './senha.ts';
-
-type Papel = 'morador' | 'aprovador' | null;
 
 const hashDe = (token: string) => createHash('sha256').update(token).digest('hex');
 
@@ -111,7 +110,8 @@ export function aceitarConvite(db: Banco, token: string, senha: string, confirma
   try {
     const convite = conviteValido(db, token, agora);
     if (!convite) { db.exec('ROLLBACK'); return { ok: false, status: 410, mensagem: CONVITE_INVALIDO }; }
-    db.prepare('UPDATE convites SET usado_em = ? WHERE id = ? AND usado_em IS NULL').run(agora.getTime(), convite.id);
+    const usado = db.prepare('UPDATE convites SET usado_em = ? WHERE id = ? AND usado_em IS NULL').run(agora.getTime(), convite.id);
+    if (usado.changes !== 1) { db.exec('ROLLBACK'); return { ok: false, status: 410, mensagem: CONVITE_INVALIDO }; }
     db.prepare('UPDATE pessoas SET senha_hash = ? WHERE id = ?').run(hash, convite.pessoa_id);
     db.exec('COMMIT');
     const pessoa = buscarPorId(db, convite.pessoa_id);

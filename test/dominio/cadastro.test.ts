@@ -18,6 +18,13 @@ describe('cadastro de Morador', () => {
     assert.deepEqual(erro({ nome: 'Ana', email: 'ana@b.co', apartamento: '  ' }), ['apartamento', 'Informe o Apartamento. Só quem mora no Condomínio entra no app.']);
   });
 
+  test('o e-mail é um endereço só: lista, "Nome <endereço>" e aspas não passam', () => {
+    for (const email of ['a@b.co,c@d.co', 'a@b.co;c@d.co', 'Ana <a@b.co>', '"ana"@b.co', 'a@b.co>']) {
+      assert.equal(validarCadastro({ nome: 'Ana', email, apartamento: '1' }).ok, false, email);
+    }
+    assert.equal(validarCadastro({ nome: 'Ana', email: 'ana.souza+quadra@sub.exemplo.com.br', apartamento: '1' }).ok, true);
+  });
+
   test('quebra de linha no nome não passa para o e-mail: vira espaço', () => {
     const r = validarCadastro({ nome: 'Ana\r\nBcc: x@y.z', email: 'ana@b.co', apartamento: '1' });
     assert.ok(r.ok);
