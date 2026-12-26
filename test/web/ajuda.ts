@@ -2,6 +2,8 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { configPadrao } from '../../src/config.ts';
 import { abrirBanco } from '../../src/banco.ts';
+import { randomUUID } from 'node:crypto';
+import type { Banco } from '../../src/banco.ts';
 import { criarPessoa } from '../../src/pessoas.ts';
 import { criarApp } from '../../src/web/app.ts';
 
@@ -12,6 +14,8 @@ export const SENHA = 'senha-de-teste-123';
 export async function iniciar() {
   const db = abrirBanco(':memory:');
   criarPessoa(db, { nome: 'Marina Duarte', email: 'marina@exemplo.com', apartamento: '304', aprovador: false, senha: SENHA });
+  criarPessoa(db, { nome: 'Rafael Duarte', email: 'rafael@exemplo.com', apartamento: '304', aprovador: false, senha: SENHA });
+  criarPessoa(db, { nome: 'Teodoro Salles', email: 'teodoro@exemplo.com', apartamento: '103', aprovador: false, senha: SENHA });
   criarPessoa(db, { nome: 'Helena Cardoso', email: 'helena@exemplo.com', apartamento: '601', aprovador: true, senha: SENHA });
   criarPessoa(db, { nome: 'Wagner Teixeira', email: 'wagner@exemplo.com', apartamento: null, aprovador: true, senha: SENHA });
   criarPessoa(db, { nome: 'Visitante', email: 'visitante@exemplo.com', apartamento: null, aprovador: false, senha: SENHA });
@@ -41,4 +45,13 @@ export async function iniciar() {
   }
 
   return { pedir, entrar, base, fechar: () => servidor.close(), db };
+}
+
+/** Grava um Agendamento direto no banco, para preparar cenários que as telas ainda não criam. */
+export function semear(db: Banco, o: { email: string; inicio: string; fim: string; estado?: string }): string {
+  const pessoa = db.prepare('SELECT id, apartamento FROM pessoas WHERE email = ?').get(o.email) as { id: string; apartamento: string };
+  const id = randomUUID();
+  db.prepare('INSERT INTO agendamentos (id, morador_id, apartamento, inicio, fim, estado, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(id, pessoa.id, pessoa.apartamento, new Date(o.inicio).getTime(), new Date(o.fim).getTime(), o.estado ?? 'confirmado', AGORA.getTime());
+  return id;
 }

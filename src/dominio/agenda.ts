@@ -5,23 +5,26 @@ import { diaMes, diaValido, duracaoTexto, hhmm, instanteDe, localDe, minutosDe, 
 
 // ---------- Blocos ----------
 
-/** Um Agendamento que ocupa Blocos da agenda. */
-export type Ocupacao = { id: string; moradorId: string; inicio: Date; fim: Date };
+/** O intervalo que um Agendamento ocupa. */
+export type Periodo = { inicio: Date; fim: Date };
 
-export type Bloco = {
+/** Um Agendamento que ocupa Blocos: confirmado, aprovado ou pendente. */
+export type Ocupacao = Periodo & { estado: 'confirmado' | 'aprovado' | 'pendente' };
+
+export type Bloco<T extends Periodo = Periodo> = {
   inicioMin: number;
   rotulo: string;
   inicio: Date;
   situacao: 'livre' | 'passou' | 'ocupado';
   /** Quem ocupa o Bloco, quando situacao é 'ocupado'. */
-  ocupacao?: Ocupacao;
+  ocupacao?: T;
   /** O primeiro Bloco de um Agendamento é o que leva o nome e o horário na tela. */
   primeiro?: boolean;
 };
 
 /** Blocos do Horário de funcionamento de um dia. Um Bloco que já começou não está mais disponível. */
-export function blocosDoDia(dia: string, agora: Date, cfg: Config, ocupacoes: Ocupacao[] = []): Bloco[] {
-  const blocos: Bloco[] = [];
+export function blocosDoDia<T extends Periodo = Periodo>(dia: string, agora: Date, cfg: Config, ocupacoes: T[] = []): Bloco<T>[] {
+  const blocos: Bloco<T>[] = [];
   for (let m = cfg.abre; m < cfg.fecha; m += cfg.bloco) {
     const inicio = instanteDe(dia, m);
     const fim = instanteDe(dia, m + cfg.bloco);
@@ -53,16 +56,16 @@ export function dentroDaJanela(instante: Date, agora: Date, cfg: Config): boolea
 
 export type Pedido = { dia: string; ini: string; fim: string };
 
-export type ErroDePedido = 'campos' | 'fora-bloco' | 'ordem' | 'antes-abertura' | 'depois-fechamento' | 'janela' | 'acima-do-limite';
+export type ErroDePedido = 'campos' | 'sobreposicao' | 'fora-bloco' | 'ordem' | 'antes-abertura' | 'depois-fechamento' | 'janela' | 'acima-do-limite';
 
 export type PedidoValido = { ok: true; inicio: Date; fim: Date; duracaoMin: number };
 export type PedidoRecusado = { ok: false; erro: ErroDePedido; mensagem: string };
 
 /**
- * Confere um pedido contra as regras de horário. Só valida o que não depende de outros Agendamentos;
- * sobreposição, Limite diário e pedido acima do Limite de três horas chegam nos tickets deles.
+ * Confere um pedido contra as regras da agenda. `ocupacoes` são os Agendamentos que já ocupam Blocos no dia.
+ * Limite diário e pedido acima do Limite de três horas chegam nos tickets deles.
  */
-export function validarPedido(pedido: Pedido, agora: Date, cfg: Config): PedidoValido | PedidoRecusado {
+export function validarPedido(pedido: Pedido, agora: Date, cfg: Config, ocupacoes: Ocupacao[] = []): PedidoValido | PedidoRecusado {
   const no = (erro: ErroDePedido, mensagem: string): PedidoRecusado => ({ ok: false, erro, mensagem });
 
   if (!pedido.dia || !pedido.ini.trim() || !pedido.fim.trim() || !diaValido(pedido.dia)) {
@@ -89,8 +92,14 @@ export function validarPedido(pedido: Pedido, agora: Date, cfg: Config): PedidoV
     const limite = localDe(new Date(agora.getTime() + cfg.janelaDias * 86_400_000)).dia;
     return no('janela', `Esse dia está fora da Janela de agendamento. A agenda abre até ${diaMes(limite)} (${cfg.janelaDias} dias à frente).`);
   }
+  const fimInstante = instanteDe(pedido.dia, fim);
+  const choque = ocupacoes.filter((o) => o.inicio < fimInstante && o.fim > inicio).sort((a, b) => a.inicio.getTime() - b.inicio.getTime())[0];
+  if (choque) {
+    const faixa = `das ${hhmm(localDe(choque.inicio).minutos)} às ${hhmm(localDe(choque.fim).minutos)}`;
+    return no('sobreposicao', `Esse horário se sobrepõe a outro Agendamento, ${faixa}${choque.estado === 'pendente' ? ' (pedido pendente de Aprovação)' : ''}. Escolha Blocos livres.`);
+  }
   if (fim - ini > cfg.limiteMin) {
     return no('acima-do-limite', `Por enquanto a Quadra só aceita Agendamentos de até ${duracaoTexto(cfg.limiteMin)}.`);
   }
-  return { ok: true, inicio, fim: instanteDe(pedido.dia, fim), duracaoMin: fim - ini };
+  return { ok: true, inicio, fim: fimInstante, duracaoMin: fim - ini };
 }

@@ -5,12 +5,12 @@ import { extname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Banco } from '../banco.ts';
 import type { Config } from '../config.ts';
-import { agendar, ocupacoesDoDia } from '../agendamentos.ts';
+import { agendamentoDoApartamento, agendar, ocupacoesVisiveis } from '../agendamentos.ts';
 import { diaValido, hhmm, localDe, minutosDe } from '../dominio/tempo.ts';
 import { buscarPorEmail, papelInicial, type Pessoa } from '../pessoas.ts';
 import { conferirSenha, HASH_FALSO } from '../senha.ts';
 import { criarSessao, DURACAO_SESSAO_MS, encerrarSessao, pessoaDaSessao } from '../sessoes.ts';
-import { abasDoMorador, telaAgenda, telaAgendar, telaConta, telaEntrar, telaErro, telaPendentes } from './visoes.ts';
+import { abasDoMorador, telaAgenda, telaAgendamento, telaAgendar, telaConta, telaEntrar, telaErro, telaPendentes } from './visoes.ts';
 
 export type Opcoes = { db: Banco; config: Config; agora: () => Date; cookieSeguro: boolean };
 
@@ -138,12 +138,19 @@ export function criarApp(op: Opcoes): RequestListener {
     if (caminho === '/morador/agenda' && metodo === 'GET') {
       if (papel !== 'morador') return redirecionar(res, inicioDe(pessoa));
       const dia = url.searchParams.get('dia');
-      // Por enquanto a agenda mostra só os Agendamentos do próprio Morador; os dos outros chegam com a sobreposição.
-      const meus = (d: string) => ocupacoesDoDia(db, d).filter((o) => o.moradorId === pessoa.id);
       return responder(res, 200, telaAgenda({
         diaEscolhido: dia && diaValido(dia) ? dia : null, agora: op.agora(), cfg: config,
-        moradorId: pessoa.id, ocupacoes: meus, feito: url.searchParams.get('feito') === 'confirmado'
+        ocupacoes: (d) => ocupacoesVisiveis(db, d, pessoa), feito: url.searchParams.get('feito') === 'confirmado'
       }));
+    }
+
+    const detalhe = /^\/morador\/agendamentos\/([^/]+)$/.exec(caminho);
+    if (detalhe && metodo === 'GET') {
+      if (papel !== 'morador') return redirecionar(res, inicioDe(pessoa));
+      const a = agendamentoDoApartamento(db, decodeURIComponent(detalhe[1] as string), pessoa);
+      // Outro Apartamento e identificador inexistente recebem a mesma resposta.
+      if (!a) return responder(res, 403, telaErro(403, 'Você não tem acesso a este Agendamento.'));
+      return responder(res, 200, telaAgendamento(a, op.agora()));
     }
 
     if (caminho === '/morador/agendar') {

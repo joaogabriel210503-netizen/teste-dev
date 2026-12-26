@@ -1,7 +1,8 @@
 // Telas, em HTML renderizado no servidor. Classes e textos seguem o protótipo; as cores vêm dos tokens do tema em public/css/app.css.
 import type { Config } from '../config.ts';
 import type { Pessoa } from '../pessoas.ts';
-import { blocosDoDia, diasDaJanela, type Ocupacao } from '../dominio/agenda.ts';
+import type { DetalheDeAgendamento, OcupacaoVisivel } from '../agendamentos.ts';
+import { blocosDoDia, diasDaJanela } from '../dominio/agenda.ts';
 import { diaCurto, diaExtenso, diaMes, duracaoTexto, hhmm, horaCurta, localDe, minutosDe } from '../dominio/tempo.ts';
 import { esc, icone, plural } from './html.ts';
 
@@ -60,7 +61,7 @@ export function abasDoMorador(ativo: 'agenda'): Aba[] {
   return [{ rotulo: 'Agenda', icone: 'calendario', href: '/morador/agenda', ativo: ativo === 'agenda' }];
 }
 
-export function telaAgenda(o: { diaEscolhido: string | null; agora: Date; cfg: Config; moradorId: string; ocupacoes: (dia: string) => Ocupacao[]; feito?: boolean }): string {
+export function telaAgenda(o: { diaEscolhido: string | null; agora: Date; cfg: Config; ocupacoes: (dia: string) => OcupacaoVisivel[]; feito?: boolean }): string {
   const { agora, cfg } = o;
   const dias = diasDaJanela(agora, cfg);
   const hoje = dias[0] as string;
@@ -73,7 +74,8 @@ export function telaAgenda(o: { diaEscolhido: string | null; agora: Date; cfg: C
   const chips = semana.map((d) => {
     const [, , numero] = d.split('-');
     const [nome] = diaCurto(d).split(' ');
-    return `<a class="mo-dia${d === dia ? ' ativo' : ''}" href="/morador/agenda?dia=${d}"${d === dia ? ' aria-current="date"' : ''} aria-label="${esc(diaExtenso(d))}"><small>${esc(nome)}</small><b class="num">${Number(numero)}</b><i aria-hidden="true"></i></a>`;
+    const qtd = o.ocupacoes(d).length;
+    return `<a class="mo-dia${d === dia ? ' ativo' : ''}" href="/morador/agenda?dia=${d}"${d === dia ? ' aria-current="date"' : ''} aria-label="${esc(diaExtenso(d))}${qtd ? `, ${plural(qtd, 'Agendamento', 'Agendamentos')}` : ', livre'}"><small>${esc(nome)}</small><b class="num">${Number(numero)}</b><i${qtd ? ' class="tem"' : ''} aria-hidden="true"></i></a>`;
   }).join('');
 
   const anterior = paginaAtual === 0
@@ -91,17 +93,24 @@ export function telaAgenda(o: { diaEscolhido: string | null; agora: Date; cfg: C
       return `<li><a class="mo-bloco mo-livre" href="/morador/agendar?dia=${dia}&amp;ini=${b.rotulo}">${hora}<span class="mo-txt">Livre</span>${icone('mais', 18)}</a></li>`;
     }
     if (b.situacao === 'passou') return `<li><div class="mo-bloco mo-passou">${hora}<span class="mo-txt">Encerrado</span></div></li>`;
-    const oc = b.ocupacao as Ocupacao;
-    const meu = oc.moradorId === o.moradorId;
+    const oc = b.ocupacao as OcupacaoVisivel;
     const faixa = `${hhmm(localDe(oc.inicio).minutos)}–${hhmm(localDe(oc.fim).minutos)}`;
-    const nome = meu ? 'Seu Agendamento' : 'Ocupado';
-    const txt = b.primeiro ? `<strong>${nome}</strong> <small>${faixa}</small>` : `<small>${nome} · continua</small>`;
-    return `<li><div class="mo-bloco mo-oc mo-conf${meu ? ' mo-meu' : ''}">${hora}<span class="mo-txt">${txt}</span></div></li>`;
+    const nome = oc.de === 'voce' ? 'Seu Agendamento' : oc.de === 'apartamento' ? `Seu Apartamento · ${oc.quem}` : oc.pendente ? 'Pendente de Aprovação' : 'Ocupado';
+    const txt = b.primeiro ? `<strong>${esc(nome)}</strong> <small>${faixa}</small>` : `<small>${esc(nome)} · continua</small>`;
+    const marca = b.primeiro ? icone(oc.pendente ? 'relogio' : 'cadeado', 17) : '';
+    const classes = `mo-bloco mo-oc ${oc.pendente ? 'mo-pend' : 'mo-conf'}${oc.de === 'voce' ? ' mo-meu' : ''}`;
+    const conteudo = `${hora}<span class="mo-txt">${txt}</span>${marca}`;
+    return oc.de === 'outro'
+      ? `<li><div class="${classes}">${conteudo}</div></li>`
+      : `<li><a class="${classes}" href="/morador/agendamentos/${oc.id}">${conteudo}</a></li>`;
   }).join('');
 
+  const lotado = livres === 0 && blocos.some((b) => b.situacao === 'ocupado')
+    ? '<p class="alerta-info">Este dia está <strong>lotado</strong>. Tente outro dia da semana acima.</p>' : '';
+  const legenda = '<ul class="mo-legenda" aria-label="Legenda"><li><i class="mo-l mo-l-livre"></i>Livre</li><li><i class="mo-l mo-l-conf"></i>Confirmado</li><li><i class="mo-l mo-l-pend"></i>Pendente de Aprovação</li></ul>';
   const cabecalho = `<div class="mo-dia-cab"><h2>${esc(diaExtenso(dia))}${dia === hoje ? ' <span class="selo selo-apoio">Hoje</span>' : ''}</h2><p>${livres ? `${plural(livres, 'Bloco livre', 'Blocos livres')} de 30 minutos` : 'Nenhum Bloco livre neste dia'}</p></div>`;
   const conteudo = `${o.feito ? '<p class="alerta-ok" role="status">Agendamento confirmado.</p>' : ''}<section class="mo-semana-bloco"><div class="mo-semana">${anterior}<span>${diaMes(semana[0] as string)} a ${diaMes(semana[semana.length - 1] as string)}</span>${proxima}</div><div class="mo-dias">${chips}</div></section>
-${cabecalho}
+${cabecalho}${lotado}${legenda}
 <p class="mo-fechada">Fechada até ${horaCurta(cfg.abre)}</p><ul class="mo-blocos">${linhas}</ul><p class="mo-fechada">Fechada a partir das ${horaCurta(cfg.fecha)}</p>`;
 
   return pagina('Agenda', appCelular({
@@ -140,6 +149,18 @@ ${resumo}`;
   return pagina('Agendar a Quadra', `<form class="mo-envolve" method="post" action="/morador/agendar" novalidate>${tela}</form>`);
 }
 
+
+export function telaAgendamento(a: DetalheDeAgendamento, agora: Date): string {
+  const l = localDe(a.inicio);
+  const rotulo = a.estado === 'pendente' ? 'Pendente' : new Date(a.fim) <= agora ? 'Realizado' : a.estado === 'aprovado' ? 'Aprovado' : 'Confirmado';
+  const minutos = Math.round((a.fim.getTime() - a.inicio.getTime()) / 60000);
+  return pagina('Agendamento', appCelular({
+    titulo: 'Agendamento',
+    conteudo: `<div class="mo-ficha"><span class="selo selo-apoio">${rotulo}</span><p class="mo-quando">${esc(diaCurto(l.dia))} · ${hhmm(l.minutos)}–${hhmm(localDe(a.fim).minutos)}</p><p class="mo-horas">${duracaoTexto(minutos)}</p></div>`,
+    abas: abasDoMorador('agenda').map((x) => ({ ...x, ativo: false })),
+    voltar: `/morador/agenda?dia=${l.dia}`
+  }));
+}
 
 export function telaPendentes(): string {
   return pagina('Pendentes', appCelular({

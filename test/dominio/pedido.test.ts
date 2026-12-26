@@ -106,3 +106,38 @@ describe('campos', () => {
     assert.equal(recusa(pedir('2026-12-30', '25:00', '26:00')).erro, 'campos');
   });
 });
+
+describe('sobreposição', () => {
+  const existente = (inicio: string, fim: string, estado: 'confirmado' | 'pendente' | 'aprovado' = 'confirmado') =>
+    ({ id: 'x', moradorId: 'm', apartamento: '103', inicio: new Date(`2026-12-29T${inicio}:00-03:00`), fim: new Date(`2026-12-29T${fim}:00-03:00`), estado });
+  const com = (ocupacoes: ReturnType<typeof existente>[], ini: string, fim: string) =>
+    validarPedido({ dia: '2026-12-29', ini, fim }, agora, cfg, ocupacoes);
+
+  test('Agendamentos que se encostam não colidem (fim às 10:00 e início às 10:00)', () => {
+    const o = [existente('09:00', '10:00')];
+    assert.ok(com(o, '10:00', '11:00').ok);
+    assert.ok(com(o, '08:00', '09:00').ok);
+  });
+
+  test('sobreposição de um único Bloco colide, com a mensagem do protótipo', () => {
+    const r = recusa(com([existente('18:00', '19:30')], '19:00', '20:00'));
+    assert.equal(r.erro, 'sobreposicao');
+    assert.equal(r.mensagem, 'Esse horário se sobrepõe a outro Agendamento, das 18:00 às 19:30. Escolha Blocos livres.');
+  });
+
+  test('um pedido dentro do outro, ou que o contém, também colide', () => {
+    const o = [existente('18:00', '19:30')];
+    assert.equal(recusa(com(o, '18:30', '19:00')).erro, 'sobreposicao');
+    assert.equal(recusa(com(o, '17:00', '21:00')).erro, 'sobreposicao');
+  });
+
+  test('confirmado, aprovado e pendente ocupam; a mensagem avisa quando o outro é pendente', () => {
+    assert.equal(recusa(com([existente('18:00', '19:00', 'aprovado')], '18:00', '19:00')).erro, 'sobreposicao');
+    const r = recusa(com([existente('18:00', '19:30', 'pendente')], '19:00', '20:00'));
+    assert.equal(r.mensagem, 'Esse horário se sobrepõe a outro Agendamento, das 18:00 às 19:30 (pedido pendente de Aprovação). Escolha Blocos livres.');
+  });
+
+  test('a sobreposição vale antes do limite de três horas', () => {
+    assert.equal(recusa(com([existente('12:00', '13:00')], '10:00', '14:00')).erro, 'sobreposicao');
+  });
+});

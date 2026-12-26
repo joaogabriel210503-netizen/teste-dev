@@ -82,3 +82,16 @@ describe('Horário de funcionamento', () => {
     assert.deepEqual(livres.map((b) => b.rotulo), ['21:30']);
   });
 });
+
+describe('Blocos ocupados', () => {
+  const ocupacao = { inicio: new Date('2026-12-29T18:00:00-03:00'), fim: new Date('2026-12-29T19:30:00-03:00'), estado: 'confirmado' as const };
+
+  test('um Agendamento ocupa os Blocos que cobre, e só o primeiro leva o nome e o horário', () => {
+    const blocos = blocosDoDia('2026-12-29', agora, cfg, [ocupacao]);
+    const ocupados = blocos.filter((b) => b.situacao === 'ocupado');
+    assert.deepEqual(ocupados.map((b) => b.rotulo), ['18:00', '18:30', '19:00']);
+    assert.deepEqual(ocupados.map((b) => b.primeiro), [true, false, false]);
+    assert.equal(blocos.find((b) => b.rotulo === '19:30')?.situacao, 'livre', 'o Bloco que começa quando ele termina está livre');
+    assert.equal(blocos.find((b) => b.rotulo === '17:30')?.situacao, 'livre');
+  });
+});
