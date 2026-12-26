@@ -1,6 +1,6 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { conviteVenceu, emailDoConvite, validarCadastro, validarSenhaNova, vencimentoDoConvite } from '../../src/dominio/cadastro.ts';
+import { conviteVenceu, emailDoConvite, validarCadastro, validarMudancaDePapel, validarSenhaNova, vencimentoDoConvite } from '../../src/dominio/cadastro.ts';
 
 describe('cadastro de Morador', () => {
   test('nome, e-mail e Apartamento válidos passam, sem espaços sobrando e com o e-mail em minúsculas', () => {
@@ -77,5 +77,21 @@ describe('e-mail do convite', () => {
     assert.match(email.texto, /vale por 7 dias e só pode ser usado uma vez/);
     assert.equal(email.texto.split('https://quadra.exemplo.com.br/convite/abc123').length - 1, 1);
     assert.match(email.texto, /Se você não esperava este convite, ignore este e-mail\./);
+  });
+});
+
+describe('dar e tirar o papel de Aprovador', () => {
+  test('dar o papel a outra pessoa vale; tirar o papel de outra pessoa vale', () => {
+    assert.deepEqual(validarMudancaDePapel({ atorId: 'a', alvoId: 'b', dar: true }), { pode: true });
+    assert.deepEqual(validarMudancaDePapel({ atorId: 'a', alvoId: 'b', dar: false }), { pode: true });
+  });
+
+  test('ninguém tira o próprio papel: outro Aprovador precisa fazer isso', () => {
+    assert.deepEqual(validarMudancaDePapel({ atorId: 'a', alvoId: 'a', dar: false }),
+      { pode: false, motivo: 'Você não pode tirar o próprio papel. Peça a outro Aprovador.' });
+  });
+
+  test('dar o papel a si mesmo, quem já o tem, não muda nada e não é um erro', () => {
+    assert.deepEqual(validarMudancaDePapel({ atorId: 'a', alvoId: 'a', dar: true }), { pode: true });
   });
 });

@@ -10,6 +10,7 @@ import { abrirAviso, avisosDoMorador, lerTodos, naoLidos, pedidoParaPortaria } f
 import { linkDaPortaria, telefoneDaPortaria } from '../dominio/avisos.ts';
 import { aceitarConvite, cadastrarMorador, CONVITE_INVALIDO, enviarConvite, listarPessoas, pessoaDoConvite, reenviarConvite } from '../convites.ts';
 import type { EnviarEmail } from '../email.ts';
+import { definirAprovador } from '../papeis.ts';
 import { aprovar, pedidoParaDecidir, pedidosPendentes, recusar, registroDeDecisoes } from '../aprovacao.ts';
 import { diaValido, hhmm, localDe, minutosDe } from '../dominio/tempo.ts';
 import { buscarPorEmail, papelInicial, type Pessoa } from '../pessoas.ts';
@@ -159,6 +160,12 @@ export function criarApp(op: Opcoes): RequestListener {
     // Daqui para baixo, só com sessão.
     if (!pessoa) return redirecionar(res, '/entrar');
     const papel = papelInicial(pessoa);
+    // Quem ficou sem nenhum papel (perdeu o de Aprovador e não mora no Condomínio) não tem mais o que fazer no app.
+    if (!papel) {
+      const token = lerCookie(req, 'sid');
+      if (token) encerrarSessao(db, token);
+      return redirecionar(res, '/entrar', { 'set-cookie': cookieDeSessao('', 0) });
+    }
     const novos = () => naoLidos(db, pessoa.id);
 
     if (caminho === '/conta' && metodo === 'GET') {
@@ -271,7 +278,8 @@ export function criarApp(op: Opcoes): RequestListener {
       const parametro = url.searchParams.get('feito');
       return responder(res, 200, telaMoradores({
         pessoas, pendentes: pedidosPendentes(db).length,
-        feito: ['cadastrado', 'reenviado', 'sem-email', 'falha-reenvio'].includes(parametro ?? '') ? (parametro as 'cadastrado' | 'reenviado' | 'sem-email' | 'falha-reenvio') : undefined,
+        feito: ['cadastrado', 'reenviado', 'sem-email', 'falha-reenvio', 'papel-dado', 'papel-tirado'].includes(parametro ?? '') ? (parametro as 'cadastrado' | 'reenviado' | 'sem-email' | 'falha-reenvio' | 'papel-dado' | 'papel-tirado') : undefined,
+        euId: pessoa.id,
         folha: url.searchParams.get('cadastrar') === '1' ? { tipo: 'cadastro', rascunho: { nome: '', email: '', apartamento: '' } } : escolhida ? { tipo: 'pessoa', pessoa: escolhida } : undefined
       }));
     }
@@ -284,10 +292,20 @@ export function criarApp(op: Opcoes): RequestListener {
       const r = cadastrarMorador(db, pessoa, papel, dados, op.agora());
       if (!r.ok) {
         if (r.status === 403) return responder(res, 403, telaErro(403, r.mensagem));
-        return responder(res, 422, telaMoradores({ pessoas: listarPessoas(db, op.agora()), pendentes: pedidosPendentes(db).length, folha: { tipo: 'cadastro', rascunho: dados, erro: r.mensagem } }));
+        return responder(res, 422, telaMoradores({ pessoas: listarPessoas(db, op.agora()), pendentes: pedidosPendentes(db).length, euId: pessoa.id, folha: { tipo: 'cadastro', rascunho: dados, erro: r.mensagem } }));
       }
       const saiu = await enviarConvite(op.enviarEmail, { pessoa: r.pessoa, convite: r.convite, convidadoPor: pessoa.nome, cfg: config, urlBase: op.urlBase });
       return redirecionar(res, `/aprovador/moradores?feito=${saiu ? 'cadastrado' : 'sem-email'}`);
+    }
+
+    const mudancaDePapel = /^\/aprovador\/moradores\/([^/]+)\/papel\/(dar|tirar)$/.exec(caminho);
+    if (mudancaDePapel && metodo === 'POST') {
+      const alvoId = identificador(mudancaDePapel[1] as string);
+      const r = definirAprovador(db, pessoa, papel, alvoId, mudancaDePapel[2] === 'dar', op.agora());
+      if (r.ok) return redirecionar(res, `/aprovador/moradores?feito=${mudancaDePapel[2] === 'dar' ? 'papel-dado' : 'papel-tirado'}`);
+      const alvo = r.status === 422 ? listarPessoas(db, op.agora()).find((p) => p.id === alvoId) : undefined;
+      if (!alvo) return responder(res, r.status, telaErro(r.status, r.mensagem));
+      return responder(res, 422, telaMoradores({ pessoas: listarPessoas(db, op.agora()), pendentes: pedidosPendentes(db).length, euId: pessoa.id, folha: { tipo: 'pessoa', pessoa: alvo, erro: r.mensagem } }));
     }
 
     const reenvio = /^\/aprovador\/moradores\/([^/]+)\/convite$/.exec(caminho);

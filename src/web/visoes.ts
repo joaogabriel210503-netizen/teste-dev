@@ -299,14 +299,16 @@ const AVISO_DA_LISTA = {
   cadastrado: ['alerta-ok', 'Morador cadastrado. O convite foi enviado por e-mail.'],
   reenviado: ['alerta-ok', 'Convite reenviado por e-mail.'],
   'sem-email': ['erro-geral', 'Morador cadastrado, mas o e-mail do convite não saiu. Abra o Morador e use Reenviar convite.'],
-  'falha-reenvio': ['erro-geral', 'O e-mail do convite não saiu. Tente reenviar de novo em instantes.']
+  'falha-reenvio': ['erro-geral', 'O e-mail do convite não saiu. Tente reenviar de novo em instantes.'],
+  'papel-dado': ['alerta-ok', 'Papel de Aprovador concedido.'],
+  'papel-tirado': ['alerta-ok', 'Papel de Aprovador retirado.']
 } as const;
 
 export type FolhaDeMoradores =
   | { tipo: 'cadastro'; rascunho: { nome: string; email: string; apartamento: string }; erro?: string }
-  | { tipo: 'pessoa'; pessoa: PessoaDaLista };
+  | { tipo: 'pessoa'; pessoa: PessoaDaLista; erro?: string };
 
-export function telaMoradores(o: { pessoas: PessoaDaLista[]; pendentes: number; feito?: keyof typeof AVISO_DA_LISTA; folha?: FolhaDeMoradores }): string {
+export function telaMoradores(o: { pessoas: PessoaDaLista[]; pendentes: number; euId?: string; feito?: keyof typeof AVISO_DA_LISTA; folha?: FolhaDeMoradores }): string {
   const linha = (p: PessoaDaLista) => {
     const situacao = p.entrou ? 'Já entrou no app' : '';
     const texto = [p.aprovador ? 'Aprovador' : '', p.apartamento ? `Apto ${p.apartamento}` : '', situacao].filter(Boolean).join(' · ');
@@ -317,7 +319,7 @@ export function telaMoradores(o: { pessoas: PessoaDaLista[]; pendentes: number; 
   const aprovadores = o.pessoas.filter((p) => p.aprovador).sort(porApartamento);
   const moradores = o.pessoas.filter((p) => !p.aprovador).sort(porApartamento);
   const grupo = (titulo: string, lista: PessoaDaLista[]) => lista.length ? `<h2 class="cel-lista-titulo">${titulo}</h2><ul class="cel-lista">${lista.map(linha).join('')}</ul>` : '';
-  const aviso = o.feito ? `<p class="${AVISO_DA_LISTA[o.feito][0]}" role="${o.feito === 'cadastrado' || o.feito === 'reenviado' ? 'status' : 'alert'}">${AVISO_DA_LISTA[o.feito][1]}</p>` : '';
+  const aviso = o.feito ? `<p class="${AVISO_DA_LISTA[o.feito][0]}" role="${AVISO_DA_LISTA[o.feito][0] === 'alerta-ok' ? 'status' : 'alert'}">${AVISO_DA_LISTA[o.feito][1]}</p>` : '';
 
   let folha = '';
   if (o.folha?.tipo === 'cadastro') {
@@ -335,10 +337,16 @@ export function telaMoradores(o: { pessoas: PessoaDaLista[]; pendentes: number; 
       ? `<p class="ap-nota">${p.convite === 'vencido' ? 'O convite venceu.' : 'O convite ainda vale.'} Reenviar gera um link novo e o anterior deixa de funcionar.</p>
 <form method="post" action="/aprovador/moradores/${esc(p.id)}/convite"><button type="submit" class="btn btn-primario btn-grande btn-bloco">Reenviar convite</button></form>`
       : '';
+    const eleMesmo = p.id === o.euId;
+    const papel = p.aprovador
+      ? `<p class="ap-nota">Aprovador decide pedidos acima de três horas, cadastra Moradores e dá ou tira o papel de outras pessoas.</p>
+<form method="post" action="/aprovador/moradores/${esc(p.id)}/papel/tirar"><button type="submit" class="btn btn-perigo btn-grande btn-bloco"${eleMesmo ? ' disabled' : ''}>Tirar o papel de Aprovador</button></form>${eleMesmo ? '<p class="ap-nota">Você não pode tirar o próprio papel. Peça a outro Aprovador.</p>' : ''}`
+      : `<p class="ap-nota">Dar o papel de Aprovador passa esta pessoa a decidir pedidos. Aprovadores não agendam a Quadra.</p>
+<form method="post" action="/aprovador/moradores/${esc(p.id)}/papel/dar"><button type="submit" class="btn btn-primario btn-grande btn-bloco">${icone('check', 18)}Dar o papel de Aprovador</button></form>`;
     folha = `<div class="folha-fundo" role="dialog" aria-modal="true" aria-label="${esc(p.nome)}"><a class="folha-fora" href="/aprovador/moradores" aria-label="Fechar"></a>
 <div class="folha"><span class="folha-alca" aria-hidden="true"></span><h2>${esc(p.nome)}</h2>
 <p><strong>${p.aprovador ? 'Aprovador' : 'Morador'}</strong> · ${p.apartamento ? `Apto ${esc(p.apartamento)}` : 'Não mora no Condomínio'}</p><p>${esc(p.email)}</p>
-<p>${p.entrou ? 'Já entrou no app.' : 'Ainda não criou a senha.'}</p>${reenviar}<a class="btn btn-grande btn-bloco" href="/aprovador/moradores">Fechar</a></div></div>`;
+<p>${p.entrou ? 'Já entrou no app.' : 'Ainda não criou a senha.'}</p>${o.folha.erro ? `<p class="erro-geral" role="alert">${esc(o.folha.erro)}</p>` : ''}${papel}${reenviar}<a class="btn btn-grande btn-bloco" href="/aprovador/moradores">Fechar</a></div></div>`;
   }
   const subtitulo = `${plural(moradores.length, 'Morador cadastrado', 'Moradores cadastrados')} e ${plural(aprovadores.length, 'Aprovador', 'Aprovadores')}`;
   return pagina('Moradores', appCelular({

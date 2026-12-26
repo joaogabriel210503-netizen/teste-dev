@@ -55,3 +55,11 @@ Se você não esperava este convite, ignore este e-mail.
 `
   };
 }
+
+export type MudancaDePapel = { pode: true } | { pode: false; motivo: string };
+
+/** Todo Aprovador tem o mesmo poder, mas ninguém tira o próprio papel: outro Aprovador precisa fazer isso. */
+export function validarMudancaDePapel(o: { atorId: string; alvoId: string; dar: boolean }): MudancaDePapel {
+  if (o.atorId === o.alvoId && !o.dar) return { pode: false, motivo: 'Você não pode tirar o próprio papel. Peça a outro Aprovador.' };
+  return { pode: true };
+}

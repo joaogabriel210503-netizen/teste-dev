@@ -55,6 +55,13 @@ export function abrirBanco(arquivo: string): Banco {
       lido INTEGER NOT NULL DEFAULT 0,
       criado_em INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS auditoria_papeis (
+      id TEXT PRIMARY KEY,
+      pessoa_id TEXT NOT NULL REFERENCES pessoas(id),
+      por_id TEXT NOT NULL REFERENCES pessoas(id),
+      concedido INTEGER NOT NULL,
+      em INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS convites (
       id TEXT PRIMARY KEY,
       pessoa_id TEXT NOT NULL REFERENCES pessoas(id),
