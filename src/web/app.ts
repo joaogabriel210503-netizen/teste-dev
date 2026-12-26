@@ -6,11 +6,12 @@ import { fileURLToPath } from 'node:url';
 import type { Banco } from '../banco.ts';
 import type { Config } from '../config.ts';
 import { agendamentoDoApartamento, agendar, cancelar, listarAgendamentos, ocupacoesVisiveis } from '../agendamentos.ts';
+import { aprovar, pedidoParaDecidir, pedidosPendentes } from '../aprovacao.ts';
 import { diaValido, hhmm, localDe, minutosDe } from '../dominio/tempo.ts';
 import { buscarPorEmail, papelInicial, type Pessoa } from '../pessoas.ts';
 import { conferirSenha, HASH_FALSO } from '../senha.ts';
 import { criarSessao, DURACAO_SESSAO_MS, encerrarSessao, pessoaDaSessao } from '../sessoes.ts';
-import { abasDoMorador, telaAgenda, telaAgendamento, telaAgendar, telaMeus, telaConta, telaEntrar, telaErro, telaPendentes } from './visoes.ts';
+import { abasDoAprovador, abasDoMorador, telaAgenda, telaAgendamento, telaAgendar, telaMeus, telaConta, telaEntrar, telaErro, telaPedido, telaPendentes } from './visoes.ts';
 
 export type Opcoes = { db: Banco; config: Config; agora: () => Date; cookieSeguro: boolean };
 
@@ -137,7 +138,7 @@ export function criarApp(op: Opcoes): RequestListener {
     const papel = papelInicial(pessoa);
 
     if (caminho === '/conta' && metodo === 'GET') {
-      return responder(res, 200, telaConta(pessoa, papel === 'morador' ? abasDoMorador(null) : []));
+      return responder(res, 200, telaConta(pessoa, papel === 'morador' ? abasDoMorador(null) : abasDoAprovador(null, pedidosPendentes(db).length)));
     }
 
     if (caminho === '/morador/agenda' && metodo === 'GET') {
@@ -205,7 +206,26 @@ export function criarApp(op: Opcoes): RequestListener {
 
     if (caminho === '/aprovador/pendentes' && metodo === 'GET') {
       if (papel !== 'aprovador') return redirecionar(res, inicioDe(pessoa));
-      return responder(res, 200, telaPendentes());
+      const fila = pedidosPendentes(db);
+      return responder(res, 200, telaPendentes({ fila, agora: op.agora() }));
+    }
+
+    const pedido = /^\/aprovador\/pedidos\/([^/]+)$/.exec(caminho);
+    if (pedido && metodo === 'GET') {
+      if (papel !== 'aprovador') return redirecionar(res, inicioDe(pessoa));
+      const a = pedidoParaDecidir(db, identificador(pedido[1] as string));
+      if (!a) return responder(res, 404, telaErro(404, 'Não encontramos esse pedido.'));
+      return responder(res, 200, telaPedido(a, { agora: op.agora(), pendentes: pedidosPendentes(db).length, feito: url.searchParams.get('feito') === 'aprovado' ? 'aprovado' : undefined }));
+    }
+
+    const aprovacao = /^\/aprovador\/pedidos\/([^/]+)\/aprovar$/.exec(caminho);
+    if (aprovacao && metodo === 'POST') {
+      const idDoPedido = identificador(aprovacao[1] as string);
+      const r = aprovar(db, pessoa, papel, idDoPedido, op.agora());
+      if (r.ok) return redirecionar(res, `/aprovador/pedidos/${encodeURIComponent(idDoPedido)}?feito=aprovado`);
+      const a = r.status === 422 ? pedidoParaDecidir(db, idDoPedido) : null;
+      if (!a) return responder(res, r.status, telaErro(r.status, r.mensagem));
+      return responder(res, 422, telaPedido(a, { agora: op.agora(), pendentes: pedidosPendentes(db).length, erro: r.mensagem }));
     }
 
     return responder(res, 404, telaErro(404, 'Não encontramos esta página.'));

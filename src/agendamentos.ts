@@ -89,14 +89,14 @@ export type DetalheDeAgendamento = Agendamento & {
   decisao: { porNome: string; em: Date; observacao: string | null } | null;
 };
 
-/** Um Agendamento só abre para quem mora no mesmo Apartamento. Para o resto, é como se não existisse. */
-export function agendamentoDoApartamento(db: Banco, id: string, pessoa: Pessoa): DetalheDeAgendamento | null {
+/** Lê o Agendamento inteiro, sem checar quem pergunta: quem chama decide quem pode ver (Apartamento ou Aprovador). */
+export function detalheDoAgendamento(db: Banco, id: string): DetalheDeAgendamento | null {
   const l = db.prepare(`SELECT a.id, a.morador_id, a.apartamento, a.inicio, a.fim, a.estado, a.justificativa, a.prazo, a.prazo_ajuste,
       a.decisao_em, a.decisao_obs, p.nome, d.nome AS decisor
     FROM agendamentos a JOIN pessoas p ON p.id = a.morador_id LEFT JOIN pessoas d ON d.id = a.decisao_por WHERE a.id = ?`).get(id) as
     { id: string; morador_id: string; apartamento: string; inicio: number; fim: number; estado: string; justificativa: string | null;
       prazo: number | null; prazo_ajuste: string | null; decisao_em: number | null; decisao_obs: string | null; nome: string; decisor: string | null } | undefined;
-  if (!l || !pessoa.apartamento || l.apartamento !== pessoa.apartamento) return null;
+  if (!l) return null;
   const c = db.prepare(`SELECT p.nome, a.em FROM auditoria a JOIN pessoas p ON p.id = a.pessoa_id
     WHERE a.agendamento_id = ? AND a.tipo = 'cancelamento' ORDER BY a.em DESC LIMIT 1`).get(id) as { nome: string; em: number } | undefined;
   return {
@@ -105,6 +105,12 @@ export function agendamentoDoApartamento(db: Banco, id: string, pessoa: Pessoa):
     moradorNome: l.nome, justificativa: l.justificativa, prazo: l.prazo === null ? null : new Date(l.prazo), prazoAjuste: l.prazo_ajuste,
     decisao: l.decisor && l.decisao_em !== null ? { porNome: l.decisor, em: new Date(l.decisao_em), observacao: l.decisao_obs } : null
   };
+}
+
+/** Um Agendamento só abre para quem mora no mesmo Apartamento. Para o resto, é como se não existisse. */
+export function agendamentoDoApartamento(db: Banco, id: string, pessoa: Pessoa): DetalheDeAgendamento | null {
+  const a = detalheDoAgendamento(db, id);
+  return a && pessoa.apartamento && a.apartamento === pessoa.apartamento ? a : null;
 }
 
 export type ResultadoDoCancelamento = { ok: true } | { ok: false; status: 403 | 422; mensagem: string };

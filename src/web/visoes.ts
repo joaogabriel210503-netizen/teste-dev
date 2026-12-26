@@ -2,11 +2,12 @@
 import type { Config } from '../config.ts';
 import type { Pessoa } from '../pessoas.ts';
 import type { DetalheDeAgendamento, ItemDeLista, OcupacaoVisivel } from '../agendamentos.ts';
+import type { PedidoNaFila } from '../aprovacao.ts';
 import { blocosDoDia, diasDaJanela, ehProximo, ocupa, podeCancelar, prazoDeAprovacao, rotuloDoEstado } from '../dominio/agenda.ts';
 import { dataHoraCurta, diaCurto, diaExtenso, diaMes, diaValido, duracaoTexto, faltaTexto, hhmm, horaCurta, instanteDe, localDe, minutosDe } from '../dominio/tempo.ts';
 import { esc, icone, plural } from './html.ts';
 
-type Aba = { rotulo: string; icone: Parameters<typeof icone>[0]; href: string; ativo: boolean };
+type Aba = { rotulo: string; icone: Parameters<typeof icone>[0]; href: string; ativo: boolean; contagem?: number };
 
 function pagina(titulo: string, corpo: string): string {
   return `<!doctype html>
@@ -30,7 +31,7 @@ ${corpo}
 
 function appCelular(o: { titulo: string; subtitulo?: string; conteudo: string; abas: Aba[]; voltar?: string; rodape?: string }): string {
   const nav = o.abas.length
-    ? `<nav class="cel-nav" aria-label="Abas">${o.abas.map((a) => `<a href="${esc(a.href)}"${a.ativo ? ' class="ativo" aria-current="page"' : ''}>${icone(a.icone, 24)}<span>${esc(a.rotulo)}</span></a>`).join('')}</nav>`
+    ? `<nav class="cel-nav" aria-label="Abas">${o.abas.map((a) => `<a href="${esc(a.href)}"${a.ativo ? ' class="ativo" aria-current="page"' : ''}>${icone(a.icone, 24)}<span>${esc(a.rotulo)}</span>${a.contagem ? `<b class="num">${a.contagem}</b>` : ''}</a>`).join('')}</nav>`
     : '';
   const esquerda = o.voltar ? `<a href="${esc(o.voltar)}" class="cel-voltar" aria-label="Voltar">${icone('voltar', 24)}</a>` : '';
   return `<div class="cel${o.abas.length ? ' com-abas' : ''}${o.rodape ? ' com-rodape' : ''}">
@@ -249,12 +250,50 @@ export function telaAgendamento(a: DetalheDeAgendamento, o: OpcoesDoDetalhe): st
   }));
 }
 
-export function telaPendentes(): string {
+export function abasDoAprovador(ativo: 'pendentes' | null, pendentes: number): Aba[] {
+  return [{ rotulo: 'Pendentes', icone: 'relogio', href: '/aprovador/pendentes', ativo: ativo === 'pendentes', contagem: pendentes }];
+}
+
+const TRECHO_DO_PEDIDO = (i: Date, f: Date) => `${diaCurto(localDe(i).dia)} · ${hhmm(localDe(i).minutos)}–${hhmm(localDe(f).minutos)}`;
+
+export function telaPendentes(o: { fila: PedidoNaFila[]; agora: Date }): string {
+  const cartoes = o.fila.map((p) => {
+    const urgente = p.prazo.getTime() - o.agora.getTime() < 24 * 3600_000;
+    const minutos = Math.round((p.fim.getTime() - p.inicio.getTime()) / 60000);
+    return `<a class="ap-pedido${urgente ? ' urgente' : ''}" href="/aprovador/pedidos/${esc(p.id)}"><header><strong>${esc(TRECHO_DO_PEDIDO(p.inicio, p.fim))}</strong><span class="ap-dur num">${duracaoTexto(minutos)}</span></header>
+<p class="ap-quem">${esc(p.moradorNome)} · Apto ${esc(p.apartamento)}</p><p class="ap-just">${esc(p.justificativa)}</p>
+<footer><span class="selo selo-${urgente ? 'alerta' : 'cinza'}">Decidir até ${dataHoraCurta(p.prazo)}</span><small>${esc(faltaTexto(o.agora, p.prazo))}</small></footer></a>`;
+  }).join('');
+  const vazio = '<section class="cartao mo-card"><h3>Nenhum pedido pendente</h3><p>Quando um Morador pedir a Quadra por mais de três horas, o pedido aparece aqui, do prazo mais curto para o mais longo.</p></section>';
   return pagina('Pendentes', appCelular({
-    titulo: 'Pedidos pendentes',
-    conteudo: '<p class="mo-fechada">A fila de pedidos para decidir chega em breve.</p>',
-    abas: [{ rotulo: 'Pendentes', icone: 'relogio', href: '/aprovador/pendentes', ativo: true }]
+    titulo: 'Pendentes',
+    subtitulo: o.fila.length ? `${plural(o.fila.length, 'pedido espera', 'pedidos esperam')} decisão, ordenados pelo prazo` : 'Nada esperando decisão',
+    conteudo: o.fila.length ? `<div class="ap-lista">${cartoes}</div>` : vazio,
+    abas: abasDoAprovador('pendentes', o.fila.length)
   }));
+}
+
+export function telaPedido(a: DetalheDeAgendamento, o: { agora: Date; pendentes: number; erro?: string; feito?: 'aprovado' }): string {
+  const l = localDe(a.inicio);
+  const minutos = Math.round((a.fim.getTime() - a.inicio.getTime()) / 60000);
+  const pendente = a.estado === 'pendente';
+  const ficha = `<section class="mo-ficha"><div class="mo-ficha-topo">${seloDoEstado(a.estado, a.fim, o.agora)}</div>
+<h2 class="mo-quando">${esc(diaExtenso(l.dia))}</h2><p class="mo-horas num">${hhmm(l.minutos)} – ${hhmm(localDe(a.fim).minutos)} <span>${duracaoTexto(minutos)}</span></p>
+<dl class="mo-dl"><div><dt>Morador</dt><dd>${esc(a.moradorNome)}</dd></div><div><dt>Apartamento</dt><dd>${esc(a.apartamento)}</dd></div></dl></section>`;
+  let cartoes = `<section class="cartao mo-card"><h3>Justificativa</h3><p>${esc(a.justificativa)}</p></section>`;
+  if (pendente && a.prazo) {
+    cartoes += `<section class="cartao mo-card mo-prazo"><h3>${icone('relogio', 18)}Prazo de Aprovação</h3><p class="mo-prazo-data num">${dataHoraCurta(a.prazo)} <span>${faltaTexto(o.agora, a.prazo)}</span></p>
+<p>Sem decisão até esse momento, o pedido é negado e os Blocos voltam a ficar livres.${a.prazoAjuste ? ` Prazo ajustado ao Expediente (${esc(a.prazoAjuste)}).` : ''}</p></section>`;
+  }
+  if (a.decisao) {
+    cartoes += `<section class="cartao mo-card"><h3>${a.estado === 'recusado' ? 'Recusado' : 'Aprovado'} por ${esc(a.decisao.porNome)}</h3><p class="mo-pequeno">${dataHoraCurta(a.decisao.em)}</p>${a.decisao.observacao ? `<blockquote class="mo-citacao">${esc(a.decisao.observacao)}</blockquote>` : ''}</section>`;
+  }
+  const avisos = (o.feito === 'aprovado' ? '<p class="alerta-ok" role="status">Pedido aprovado. O Morador recebe o aviso no app.</p>' : '')
+    + (o.erro ? `<p class="erro-geral" role="alert">${esc(o.erro)}</p>` : '');
+  const rodape = pendente
+    ? `<form method="post" action="/aprovador/pedidos/${esc(a.id)}/aprovar"><button type="submit" class="btn btn-primario btn-grande btn-bloco">${icone('check', 18)}Aprovar pedido</button></form>`
+    : undefined;
+  return pagina('Pedido', appCelular({ titulo: 'Pedido', conteudo: avisos + ficha + cartoes, rodape, abas: abasDoAprovador(null, o.pendentes), voltar: '/aprovador/pendentes' }));
 }
 
 export function telaConta(pessoa: Pessoa, abas: Aba[]): string {

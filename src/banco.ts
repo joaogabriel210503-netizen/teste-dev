@@ -42,7 +42,18 @@ export function abrirBanco(arquivo: string): Banco {
       agendamento_id TEXT NOT NULL REFERENCES agendamentos(id),
       pessoa_id TEXT NOT NULL REFERENCES pessoas(id),
       em INTEGER NOT NULL,
-      observacao TEXT NOT NULL DEFAULT ''
+      observacao TEXT NOT NULL DEFAULT '',
+      autoaprovacao INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS avisos (
+      id TEXT PRIMARY KEY,
+      pessoa_id TEXT NOT NULL REFERENCES pessoas(id),
+      agendamento_id TEXT REFERENCES agendamentos(id),
+      tipo TEXT NOT NULL,
+      titulo TEXT NOT NULL,
+      texto TEXT NOT NULL,
+      lido INTEGER NOT NULL DEFAULT 0,
+      criado_em INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS agendamentos_inicio ON agendamentos(inicio);
   `);
@@ -51,5 +62,7 @@ export function abrirBanco(arquivo: string): Banco {
   for (const [coluna, tipo] of [['justificativa', 'TEXT'], ['prazo', 'INTEGER'], ['prazo_ajuste', 'TEXT'], ['decisao_por', 'TEXT'], ['decisao_em', 'INTEGER'], ['decisao_obs', 'TEXT']] as const) {
     if (!existentes.includes(coluna)) db.exec(`ALTER TABLE agendamentos ADD COLUMN ${coluna} ${tipo}`);
   }
+  const daAuditoria = (db.prepare('PRAGMA table_info(auditoria)').all() as { name: string }[]).map((c) => c.name);
+  if (!daAuditoria.includes('autoaprovacao')) db.exec('ALTER TABLE auditoria ADD COLUMN autoaprovacao INTEGER NOT NULL DEFAULT 0');
   return db;
 }

@@ -215,3 +215,12 @@ export function podeCancelar(a: { estado: string; inicio: Date; fim: Date }, ago
   }
   return { pode: true };
 }
+
+export type PodeDecidir = { pode: true } | { pode: false; erro: 'ja-decidido' | 'prazo-vencido'; motivo: string };
+
+/** Só um pedido pendente, ainda dentro do Prazo de Aprovação, pode ser decidido. O estado é conferido antes do prazo. */
+export function podeDecidir(a: { estado: string; prazo: Date | null }, agora: Date): PodeDecidir {
+  if (a.estado !== 'pendente') return { pode: false, erro: 'ja-decidido', motivo: `Este pedido já não está pendente (${a.estado}).` };
+  if (a.prazo && a.prazo <= agora) return { pode: false, erro: 'prazo-vencido', motivo: 'O Prazo de Aprovação já passou. O pedido é tratado como negado.' };
+  return { pode: true };
+}
