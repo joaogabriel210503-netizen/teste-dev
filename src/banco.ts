@@ -78,6 +78,8 @@ export function abrirBanco(arquivo: string): Banco {
   for (const [coluna, tipo] of [['justificativa', 'TEXT'], ['prazo', 'INTEGER'], ['prazo_ajuste', 'TEXT'], ['decisao_por', 'TEXT'], ['decisao_em', 'INTEGER'], ['decisao_obs', 'TEXT']] as const) {
     if (!existentes.includes(coluna)) db.exec(`ALTER TABLE agendamentos ADD COLUMN ${coluna} ${tipo}`);
   }
+  const dasSessoes = (db.prepare('PRAGMA table_info(sessoes)').all() as { name: string }[]).map((c) => c.name);
+  if (!dasSessoes.includes('papel_ativo')) db.exec('ALTER TABLE sessoes ADD COLUMN papel_ativo TEXT');
   const daAuditoria = (db.prepare('PRAGMA table_info(auditoria)').all() as { name: string }[]).map((c) => c.name);
   if (!daAuditoria.includes('autoaprovacao')) db.exec('ALTER TABLE auditoria ADD COLUMN autoaprovacao INTEGER NOT NULL DEFAULT 0');
   return db;

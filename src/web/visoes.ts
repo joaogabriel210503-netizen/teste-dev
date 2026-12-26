@@ -47,6 +47,15 @@ ${nav}
 </div>`;
 }
 
+/** Quem tem os dois papéis troca de um para o outro aqui, no topo de cada tela do app. */
+export function comSeletorDePapel(html: string, ativo: 'aprovador' | 'morador'): string {
+  const botao = (valor: 'aprovador' | 'morador', rotulo: string) =>
+    `<button type="submit" name="papel" value="${valor}" aria-pressed="${ativo === valor}"${ativo === valor ? ' class="ativo"' : ''}>${rotulo}</button>`;
+  const seletor = `<form class="seletor-papel" method="post" action="/papel" aria-label="Papel no app">${botao('aprovador', 'Aprovador')}${botao('morador', 'Morador')}</form>`;
+  const marca = '<main class="cel-conteudo">';
+  return html.includes(marca) ? html.replace(marca, `${seletor}\n${marca}`) : html;
+}
+
 export function telaEntrar(o: { erro?: string; email?: string } = {}): string {
   return pagina('Entrar', `<div class="cel cel-acesso"><main class="cel-conteudo">
 <img src="/assets/logo.svg" alt="Jogo Marcado" class="cel-acesso-logo">

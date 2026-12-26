@@ -47,8 +47,19 @@ export function buscarPorId(db: Banco, id: string): Pessoa | null {
   return pessoa;
 }
 
+export type PapelDoApp = 'aprovador' | 'morador';
+
+export const ehPapelDoApp = (v: string): v is PapelDoApp => v === 'aprovador' || v === 'morador';
+
+/** Os papéis que a pessoa pode assumir: Aprovador pelo papel, Morador pelo Apartamento. Quem tem os dois troca por um seletor. */
+export function papeisDe(p: Pessoa): PapelDoApp[] {
+  const papeis: PapelDoApp[] = [];
+  if (p.aprovador) papeis.push('aprovador');
+  if (p.apartamento) papeis.push('morador');
+  return papeis;
+}
+
 /** Quem tem acesso ao app: Aprovador entra como Aprovador; quem só tem Apartamento entra como Morador. */
-export function papelInicial(p: Pessoa): 'aprovador' | 'morador' | null {
-  if (p.aprovador) return 'aprovador';
-  return p.apartamento ? 'morador' : null;
+export function papelInicial(p: Pessoa): PapelDoApp | null {
+  return papeisDe(p)[0] ?? null;
 }

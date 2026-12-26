@@ -214,3 +214,6 @@ a.mo-oc { color: inherit; }
 .mo-aviso-acoes form { margin: 0; }
 .ap-nota { font-size: 14px; color: var(--ink-3); }
 .cel-lista-dir .selo { white-space: nowrap; }
+.seletor-papel { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 0 16px; padding: 4px; border-radius: var(--pilula); background: var(--wash); }
+.seletor-papel button { display: grid; place-items: center; min-height: 40px; border: 0; border-radius: var(--pilula); background: transparent; color: var(--ink-2); font: inherit; font-weight: 650; cursor: pointer; }
+.seletor-papel button.ativo { background: var(--superficie); color: var(--marca); box-shadow: var(--sombra-2); }

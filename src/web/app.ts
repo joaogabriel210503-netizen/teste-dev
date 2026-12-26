@@ -13,10 +13,10 @@ import type { EnviarEmail } from '../email.ts';
 import { definirAprovador } from '../papeis.ts';
 import { aprovar, pedidoParaDecidir, pedidosPendentes, recusar, registroDeDecisoes } from '../aprovacao.ts';
 import { diaValido, hhmm, localDe, minutosDe } from '../dominio/tempo.ts';
-import { buscarPorEmail, papelInicial, type Pessoa } from '../pessoas.ts';
+import { buscarPorEmail, papeisDe, papelInicial, type PapelDoApp, type Pessoa } from '../pessoas.ts';
 import { conferirSenha, HASH_FALSO, SEM_SENHA } from '../senha.ts';
-import { criarSessao, DURACAO_SESSAO_MS, encerrarSessao, pessoaDaSessao } from '../sessoes.ts';
-import { abasDoAprovador, abasDoMorador, telaAvisos, ehFeitoDeMoradores, telaConvite, telaConviteInvalido, telaMoradores, telaAgenda, telaAgendamento, telaAgendar, telaMeus, telaConta, telaEntrar, telaDecisoes, telaErro, telaPedido, telaPendentes } from './visoes.ts';
+import { criarSessao, DURACAO_SESSAO_MS, encerrarSessao, papelDaSessao, pessoaDaSessao, trocarPapelDaSessao } from '../sessoes.ts';
+import { abasDoAprovador, abasDoMorador, comSeletorDePapel, telaAvisos, ehFeitoDeMoradores, telaConvite, telaConviteInvalido, telaMoradores, telaAgenda, telaAgendamento, telaAgendar, telaMeus, telaConta, telaEntrar, telaDecisoes, telaErro, telaPedido, telaPendentes } from './visoes.ts';
 
 export type Opcoes = { db: Banco; config: Config; agora: () => Date; cookieSeguro: boolean; enviarEmail: EnviarEmail; urlBase: string };
 
@@ -43,7 +43,12 @@ const CABECALHOS_SEGURANCA = {
   'cache-control': 'no-store'
 };
 
+/** Respostas de quem tem os dois papéis levam o seletor no topo. Cada requisição registra o papel ativo aqui. */
+const SELETOR_DE_PAPEL = new WeakMap<ServerResponse, PapelDoApp>();
+
 function responder(res: ServerResponse, status: number, corpo: string | Buffer, tipo = 'text/html; charset=utf-8', extra: Record<string, string | string[]> = {}) {
+  const ativo = SELETOR_DE_PAPEL.get(res);
+  if (ativo && typeof corpo === 'string' && tipo.startsWith('text/html') && status < 500) corpo = comSeletorDePapel(corpo, ativo);
   res.writeHead(status, { 'content-type': tipo, ...CABECALHOS_SEGURANCA, ...extra });
   res.end(corpo);
 }
@@ -94,7 +99,7 @@ export function criarApp(op: Opcoes): RequestListener {
     return token ? pessoaDaSessao(db, token, op.agora()) : null;
   }
 
-  const inicioDe = (p: Pessoa) => (papelInicial(p) === 'aprovador' ? '/aprovador/pendentes' : '/morador/agenda');
+  const inicioDe = (p: Pessoa, papel: PapelDoApp | null = papelInicial(p)) => (papel === 'aprovador' ? '/aprovador/pendentes' : '/morador/agenda');
 
   async function tratar(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://localhost');
@@ -109,11 +114,13 @@ export function criarApp(op: Opcoes): RequestListener {
     if (metodo === 'POST' && !origemConfere(req)) return responder(res, 403, telaErro(403, 'Pedido recusado: a origem não confere.'));
 
     const pessoa = quemEsta(req);
+    const sid = lerCookie(req, 'sid');
+    const papel = pessoa && sid ? papelDaSessao(db, sid, pessoa) : null;
 
-    if (caminho === '/' && metodo === 'GET') return redirecionar(res, pessoa ? inicioDe(pessoa) : '/entrar');
+    if (caminho === '/' && metodo === 'GET') return redirecionar(res, pessoa ? inicioDe(pessoa, papel) : '/entrar');
 
     if (caminho === '/entrar') {
-      if (metodo === 'GET') return pessoa ? redirecionar(res, inicioDe(pessoa)) : responder(res, 200, telaEntrar());
+      if (metodo === 'GET') return pessoa ? redirecionar(res, inicioDe(pessoa, papel)) : responder(res, 200, telaEntrar());
       if (metodo === 'POST') {
         const corpo = await lerCorpo(req);
         if (!corpo) return responder(res, 413, telaErro(413, 'Pedido grande demais.'));
@@ -159,21 +166,29 @@ export function criarApp(op: Opcoes): RequestListener {
 
     // Daqui para baixo, só com sessão.
     if (!pessoa) return redirecionar(res, '/entrar');
-    const papel = papelInicial(pessoa);
     // Quem ficou sem nenhum papel (perdeu o de Aprovador e não mora no Condomínio) não tem mais o que fazer no app.
-    if (!papel) {
-      const token = lerCookie(req, 'sid');
-      if (token) encerrarSessao(db, token);
+    if (!papel || !sid) {
+      if (sid) encerrarSessao(db, sid);
       return redirecionar(res, '/entrar', { 'set-cookie': cookieDeSessao('', 0) });
     }
+    if (papeisDe(pessoa).length > 1) SELETOR_DE_PAPEL.set(res, papel);
     const novos = () => naoLidos(db, pessoa.id);
+
+    // Troca o papel desta sessão. O servidor só aceita um papel que a pessoa tem, e confere de novo a cada requisição.
+    if (caminho === '/papel' && metodo === 'POST') {
+      const corpo = await lerCorpo(req);
+      if (!corpo) return responder(res, 413, telaErro(413, 'Pedido grande demais.'));
+      const novo = trocarPapelDaSessao(db, sid, pessoa, corpo.get('papel') ?? '');
+      if (!novo) return responder(res, 403, telaErro(403, 'Você não tem esse papel.'));
+      return redirecionar(res, inicioDe(pessoa, novo));
+    }
 
     if (caminho === '/conta' && metodo === 'GET') {
       return responder(res, 200, telaConta(pessoa, papel === 'morador' ? abasDoMorador(null, novos()) : abasDoAprovador(null, pedidosPendentes(db).length)));
     }
 
     if (caminho === '/morador/agenda' && metodo === 'GET') {
-      if (papel !== 'morador') return redirecionar(res, inicioDe(pessoa));
+      if (papel !== 'morador') return redirecionar(res, inicioDe(pessoa, papel));
       const dia = url.searchParams.get('dia');
       return responder(res, 200, telaAgenda({
         diaEscolhido: dia && diaValido(dia) ? dia : null, agora: op.agora(), cfg: config, naoLidos: novos(),
@@ -182,14 +197,14 @@ export function criarApp(op: Opcoes): RequestListener {
     }
 
     if (caminho === '/morador/meus' && metodo === 'GET') {
-      if (papel !== 'morador' || !pessoa.apartamento) return redirecionar(res, inicioDe(pessoa));
+      if (papel !== 'morador' || !pessoa.apartamento) return redirecionar(res, inicioDe(pessoa, papel));
       const visao = url.searchParams.get('visao') === 'apto' ? 'apto' : 'meus';
       return responder(res, 200, telaMeus({ itens: listarAgendamentos(db, pessoa, visao), visao, apartamento: pessoa.apartamento, agora: op.agora(), naoLidos: novos() }));
     }
 
     const detalhe = /^\/morador\/agendamentos\/([^/]+)$/.exec(caminho);
     if (detalhe && metodo === 'GET') {
-      if (papel !== 'morador') return redirecionar(res, inicioDe(pessoa));
+      if (papel !== 'morador') return redirecionar(res, inicioDe(pessoa, papel));
       const a = agendamentoDoApartamento(db, identificador(detalhe[1] as string), pessoa);
       // Outro Apartamento e identificador inexistente recebem a mesma resposta.
       if (!a) return responder(res, 403, telaErro(403, 'Você não tem acesso a este Agendamento.'));
@@ -199,7 +214,7 @@ export function criarApp(op: Opcoes): RequestListener {
     }
 
     if (caminho === '/morador/avisos' && metodo === 'GET') {
-      if (papel !== 'morador') return redirecionar(res, inicioDe(pessoa));
+      if (papel !== 'morador') return redirecionar(res, inicioDe(pessoa, papel));
       // A folha da Portaria só abre para o responsável pelo pedido, e enquanto ele está pendente.
       const pedidoDaFolha = pedidoParaPortaria(db, pessoa, url.searchParams.get('portaria') ?? '');
       const link = pedidoDaFolha ? linkDaPortaria(pedidoDaFolha, config.portaria) : null;
@@ -235,7 +250,7 @@ export function criarApp(op: Opcoes): RequestListener {
 
     if (caminho === '/morador/agendar') {
       if (papel !== 'morador' || !pessoa.apartamento) {
-        if (metodo === 'GET') return redirecionar(res, inicioDe(pessoa));
+        if (metodo === 'GET') return redirecionar(res, inicioDe(pessoa, papel));
         return responder(res, 403, telaErro(403, 'Só um Morador pode agendar a Quadra.'));
       }
       if (metodo === 'GET') {
@@ -261,13 +276,13 @@ export function criarApp(op: Opcoes): RequestListener {
     }
 
     if (caminho === '/aprovador/pendentes' && metodo === 'GET') {
-      if (papel !== 'aprovador') return redirecionar(res, inicioDe(pessoa));
+      if (papel !== 'aprovador') return redirecionar(res, inicioDe(pessoa, papel));
       const fila = pedidosPendentes(db);
       return responder(res, 200, telaPendentes({ fila, agora: op.agora() }));
     }
 
     if (caminho === '/aprovador/decisoes' && metodo === 'GET') {
-      if (papel !== 'aprovador') return redirecionar(res, inicioDe(pessoa));
+      if (papel !== 'aprovador') return redirecionar(res, inicioDe(pessoa, papel));
       return responder(res, 200, telaDecisoes({ registros: registroDeDecisoes(db), pendentes: pedidosPendentes(db).length }));
     }
 
@@ -275,7 +290,7 @@ export function criarApp(op: Opcoes): RequestListener {
       telaMoradores({ pessoas: listarPessoas(db, op.agora()), pendentes: pedidosPendentes(db).length, euId: pessoa.id, ...extra });
 
     if (caminho === '/aprovador/moradores' && metodo === 'GET') {
-      if (papel !== 'aprovador') return redirecionar(res, inicioDe(pessoa));
+      if (papel !== 'aprovador') return redirecionar(res, inicioDe(pessoa, papel));
       const escolhida = listarPessoas(db, op.agora()).find((p) => p.id === url.searchParams.get('pessoa'));
       const parametro = url.searchParams.get('feito');
       return responder(res, 200, moradores({
@@ -318,7 +333,7 @@ export function criarApp(op: Opcoes): RequestListener {
 
     const pedido = /^\/aprovador\/pedidos\/([^/]+)$/.exec(caminho);
     if (pedido && metodo === 'GET') {
-      if (papel !== 'aprovador') return redirecionar(res, inicioDe(pessoa));
+      if (papel !== 'aprovador') return redirecionar(res, inicioDe(pessoa, papel));
       const a = pedidoParaDecidir(db, identificador(pedido[1] as string));
       if (!a) return responder(res, 404, telaErro(404, 'Não encontramos esse pedido.'));
       return responder(res, 200, telaPedido(a, { agora: op.agora(), pendentes: pedidosPendentes(db).length, feito: ['aprovado', 'recusado'].includes(url.searchParams.get('feito') ?? '') ? (url.searchParams.get('feito') as 'aprovado' | 'recusado') : undefined,
