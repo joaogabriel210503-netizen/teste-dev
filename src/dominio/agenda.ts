@@ -8,8 +8,15 @@ import { diaMes, diaValido, duracaoTexto, hhmm, instanteDe, localDe, minutosDe, 
 /** O intervalo que um Agendamento ocupa. */
 export type Periodo = { inicio: Date; fim: Date };
 
-/** Um Agendamento que ocupa Blocos: confirmado, aprovado ou pendente. */
-export type Ocupacao = Periodo & { estado: 'confirmado' | 'aprovado' | 'pendente' };
+/** Um Agendamento já feito, em qualquer estado. */
+export type Agendado = Periodo & { apartamento: string; estado: string };
+
+const ESTADOS_QUE_OCUPAM = ['confirmado', 'pendente', 'aprovado'];
+
+/** Só confirmado, pendente e aprovado ocupam Blocos e contam no Limite diário. */
+export function ocupa(estado: string): boolean {
+  return ESTADOS_QUE_OCUPAM.includes(estado);
+}
 
 export type Bloco<T extends Periodo = Periodo> = {
   inicioMin: number;
@@ -56,16 +63,20 @@ export function dentroDaJanela(instante: Date, agora: Date, cfg: Config): boolea
 
 export type Pedido = { dia: string; ini: string; fim: string };
 
-export type ErroDePedido = 'campos' | 'sobreposicao' | 'fora-bloco' | 'ordem' | 'antes-abertura' | 'depois-fechamento' | 'janela' | 'acima-do-limite';
+export type ErroDePedido = 'campos' | 'sobreposicao' | 'limite-diario' | 'fora-bloco' | 'ordem' | 'antes-abertura' | 'depois-fechamento' | 'janela' | 'acima-do-limite';
 
 export type PedidoValido = { ok: true; inicio: Date; fim: Date; duracaoMin: number };
 export type PedidoRecusado = { ok: false; erro: ErroDePedido; mensagem: string };
 
+/** O que o domínio precisa saber de fora para julgar um pedido: de quem é e o que já foi agendado. */
+export type ContextoDoPedido = { apartamento: string; agendamentos: Agendado[] };
+
 /**
- * Confere um pedido contra as regras da agenda. `ocupacoes` são os Agendamentos que já ocupam Blocos no dia.
- * Limite diário e pedido acima do Limite de três horas chegam nos tickets deles.
+ * Confere um pedido contra as regras da agenda. `agendamentos` podem vir em qualquer estado e de qualquer dia:
+ * o domínio decide sozinho quais ocupam Blocos e contam no Limite diário.
+ * O pedido acima do Limite de três horas chega no ticket dele.
  */
-export function validarPedido(pedido: Pedido, agora: Date, cfg: Config, ocupacoes: Ocupacao[] = []): PedidoValido | PedidoRecusado {
+export function validarPedido(pedido: Pedido, agora: Date, cfg: Config, contexto: ContextoDoPedido): PedidoValido | PedidoRecusado {
   const no = (erro: ErroDePedido, mensagem: string): PedidoRecusado => ({ ok: false, erro, mensagem });
 
   if (!pedido.dia || !pedido.ini.trim() || !pedido.fim.trim() || !diaValido(pedido.dia)) {
@@ -93,10 +104,16 @@ export function validarPedido(pedido: Pedido, agora: Date, cfg: Config, ocupacoe
     return no('janela', `Esse dia está fora da Janela de agendamento. A agenda abre até ${diaMes(limite)} (${cfg.janelaDias} dias à frente).`);
   }
   const fimInstante = instanteDe(pedido.dia, fim);
-  const choque = ocupacoes.filter((o) => o.inicio < fimInstante && o.fim > inicio).sort((a, b) => a.inicio.getTime() - b.inicio.getTime())[0];
+  const doDia = contexto.agendamentos.filter((a) => ocupa(a.estado) && localDe(a.inicio).dia === pedido.dia);
+  const choque = doDia.filter((o) => o.inicio < fimInstante && o.fim > inicio).sort((a, b) => a.inicio.getTime() - b.inicio.getTime())[0];
   if (choque) {
     const faixa = `das ${hhmm(localDe(choque.inicio).minutos)} às ${hhmm(localDe(choque.fim).minutos)}`;
     return no('sobreposicao', `Esse horário se sobrepõe a outro Agendamento, ${faixa}${choque.estado === 'pendente' ? ' (pedido pendente de Aprovação)' : ''}. Escolha Blocos livres.`);
+  }
+  const doApartamento = doDia.filter((a) => a.apartamento === contexto.apartamento);
+  if (doApartamento.length >= cfg.limiteDiario) {
+    const pendente = doApartamento.some((a) => a.estado === 'pendente') ? ' (um pedido pendente já conta)' : '';
+    return no('limite-diario', `O Apto ${contexto.apartamento} já tem um Agendamento em ${diaMes(pedido.dia)}. O Limite diário é de ${cfg.limiteDiario} por Apartamento, somando todos os Moradores${pendente}.`);
   }
   if (fim - ini > cfg.limiteMin) {
     return no('acima-do-limite', `Por enquanto a Quadra só aceita Agendamentos de até ${duracaoTexto(cfg.limiteMin)}.`);

@@ -32,7 +32,9 @@ describe('sobreposição', () => {
   });
 
   test('Agendamentos encostados não colidem', async () => {
-    const r = await app.pedir('/morador/agendar', { cookie: marina, corpo: { dia: '2026-12-31', ini: '19:30', fim: '20:30' } });
+    // Beatriz (Apto 202) não tem nada nesse dia, então só a sobreposição está em jogo.
+    const { cookie } = await app.entrar('beatriz@exemplo.com');
+    const r = await app.pedir('/morador/agendar', { cookie, corpo: { dia: '2026-12-31', ini: '19:30', fim: '20:30' } });
     assert.equal(r.status, 303);
   });
 });
