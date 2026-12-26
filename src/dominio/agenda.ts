@@ -209,7 +209,9 @@ export type PodeCancelar = { pode: true } | { pode: false; motivo: string };
 
 /** O Cancelamento vale até `cancelaH` horas antes do início. Depois disso o Agendamento segue valendo. */
 export function podeCancelar(a: { estado: string; inicio: Date; fim: Date }, agora: Date, cfg: Config): PodeCancelar {
-  if (a.estado !== 'confirmado') return { pode: false, motivo: 'Este Agendamento já não está ativo.' };
+  // O pedido pendente cancela a qualquer momento antes da decisão, mesmo a minutos do prazo.
+  if (a.estado === 'pendente') return { pode: true };
+  if (a.estado !== 'confirmado' && a.estado !== 'aprovado') return { pode: false, motivo: 'Este Agendamento já não está ativo.' };
   if (a.fim <= agora) return { pode: false, motivo: 'Este Agendamento já aconteceu.' };
   if (a.inicio.getTime() - agora.getTime() < cfg.cancelaH * 3600_000) {
     return { pode: false, motivo: `Faltam menos de ${cfg.cancelaH}h para o início, então o Agendamento segue valendo.` };

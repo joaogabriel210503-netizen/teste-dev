@@ -226,20 +226,21 @@ export function telaAgendamento(a: DetalheDeAgendamento, o: OpcoesDoDetalhe): st
   }
 
   const dono = a.moradorId === o.pessoaId;
-  const ativo = a.estado === 'confirmado' && a.fim > agora;
+  const ativo = ocupa(a.estado) && a.fim > agora;
+  const pedido = a.estado === 'pendente';
   const veredito = podeCancelar(a, agora, o.cfg);
   const enderecoDoDetalhe = `/morador/agendamentos/${a.id}`;
   let rodape = '';
   if (dono && ativo) {
     rodape = veredito.pode
-      ? `<a class="btn btn-perigo btn-grande" href="${enderecoDoDetalhe}?cancelar=1">${icone('fechar', 18)}Cancelar Agendamento</a>`
+      ? `<a class="btn btn-perigo btn-grande" href="${enderecoDoDetalhe}?cancelar=1">${icone('fechar', 18)}${pedido ? 'Cancelar pedido' : 'Cancelar Agendamento'}</a>`
       : `<p class="mo-motivo">${esc(veredito.motivo)}</p><button type="button" class="btn btn-perigo btn-grande" disabled>${icone('fechar', 18)}Cancelar Agendamento</button>`;
   } else if (!dono && ocupa(a.estado) && a.fim > agora) {
     rodape = `<p class="mo-motivo">Só ${esc(a.moradorNome.split(' ')[0])}, responsável, pode cancelar.</p>`;
   }
   const folha = o.abrirCancelamento && dono && ativo && veredito.pode
-    ? `<div class="folha-fundo" role="dialog" aria-modal="true" aria-label="Cancelar este Agendamento?"><a class="folha-fora" href="${enderecoDoDetalhe}" aria-label="Manter"></a>
-<div class="folha"><span class="folha-alca" aria-hidden="true"></span><h2>Cancelar este Agendamento?</h2><p>Os Blocos e o Limite diário do dia são liberados na hora e outro Morador pode usar a Quadra.</p>
+    ? `<div class="folha-fundo" role="dialog" aria-modal="true" aria-label="${pedido ? 'Cancelar este pedido?' : 'Cancelar este Agendamento?'}"><a class="folha-fora" href="${enderecoDoDetalhe}" aria-label="Manter"></a>
+<div class="folha"><span class="folha-alca" aria-hidden="true"></span><h2>${pedido ? 'Cancelar este pedido?' : 'Cancelar este Agendamento?'}</h2><p>Os Blocos e o Limite diário do dia são liberados na hora e outro Morador pode usar a Quadra.</p>
 <form method="post" action="${enderecoDoDetalhe}/cancelar"><button class="btn btn-perigo btn-grande btn-bloco" type="submit">Cancelar Agendamento</button></form><a class="btn btn-grande btn-bloco" href="${enderecoDoDetalhe}">Manter</a></div></div>`
     : '';
   const avisos = (o.feito === 'pendente' ? '<p class="alerta-ok" role="status">Pedido enviado. Os Blocos já estão reservados para você.</p>' : '')

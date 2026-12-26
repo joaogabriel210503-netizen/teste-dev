@@ -44,3 +44,28 @@ describe('Cancelamento de Agendamento confirmado', () => {
     assert.equal(podeCancelar(ag(horas(3)), agora, tres).pode, true);
   });
 });
+
+describe('Cancelamento de pedido pendente e de Agendamento aprovado', () => {
+  test('o pedido pendente cancela a qualquer momento antes da decisão, mesmo a minutos do início ou do prazo', () => {
+    assert.deepEqual(pode(ag(horas(72), 'pendente')), { pode: true });
+    assert.deepEqual(pode(ag(horas(0.5), 'pendente')), { pode: true });
+    assert.deepEqual(pode(ag(horas(2), 'pendente')), { pode: true });
+  });
+
+  test('o Agendamento aprovado segue a regra das 2h do confirmado', () => {
+    assert.deepEqual(pode(ag(horas(2), 'aprovado')), { pode: true });
+    assert.deepEqual(pode(ag(horas(72), 'aprovado')), { pode: true });
+    assert.deepEqual(pode(ag(horas(1.99), 'aprovado')), { pode: false, motivo: 'Faltam menos de 2h para o início, então o Agendamento segue valendo.' });
+  });
+
+  test('o aprovado que já aconteceu não se cancela', () => {
+    const passado = { estado: 'aprovado', inicio: horas(-5), fim: horas(-1) };
+    assert.deepEqual(pode(passado), { pode: false, motivo: 'Este Agendamento já aconteceu.' });
+  });
+
+  test('o que já foi recusado, expirado ou cancelado continua sem cancelar', () => {
+    for (const estado of ['recusado', 'expirado', 'cancelado']) {
+      assert.equal(pode(ag(horas(72), estado)).pode, false, estado);
+    }
+  });
+});
