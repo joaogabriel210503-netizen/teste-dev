@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Banco } from './banco.ts';
 import type { Config } from './config.ts';
-import { ESTADOS_QUE_OCUPAM, validarPedido, type Agendado, type ErroDePedido, type Pedido, type Periodo } from './dominio/agenda.ts';
+import { ESTADOS_QUE_OCUPAM, podeCancelar, validarPedido, type Agendado, type ErroDePedido, type Pedido, type Periodo } from './dominio/agenda.ts';
 import { instanteDe, somaDias } from './dominio/tempo.ts';
 import type { Pessoa } from './pessoas.ts';
 
@@ -80,6 +80,7 @@ export function listarAgendamentos(db: Banco, pessoa: Pessoa, visao: 'meus' | 'a
 }
 
 export type DetalheDeAgendamento = Agendamento & {
+  cancelamento: { porNome: string; em: Date } | null;
   moradorNome: string;
   justificativa: string | null;
   prazo: Date | null;
@@ -94,9 +95,41 @@ export function agendamentoDoApartamento(db: Banco, id: string, pessoa: Pessoa):
     { id: string; morador_id: string; apartamento: string; inicio: number; fim: number; estado: string; justificativa: string | null;
       prazo: number | null; decisao_em: number | null; decisao_obs: string | null; nome: string; decisor: string | null } | undefined;
   if (!l || !pessoa.apartamento || l.apartamento !== pessoa.apartamento) return null;
+  const c = db.prepare(`SELECT p.nome, a.em FROM auditoria a JOIN pessoas p ON p.id = a.pessoa_id
+    WHERE a.agendamento_id = ? AND a.tipo = 'cancelamento' ORDER BY a.em DESC LIMIT 1`).get(id) as { nome: string; em: number } | undefined;
   return {
+    cancelamento: c ? { porNome: c.nome, em: new Date(c.em) } : null,
     id: l.id, moradorId: l.morador_id, apartamento: l.apartamento, inicio: new Date(l.inicio), fim: new Date(l.fim), estado: l.estado,
     moradorNome: l.nome, justificativa: l.justificativa, prazo: l.prazo === null ? null : new Date(l.prazo),
     decisao: l.decisor && l.decisao_em !== null ? { porNome: l.decisor, em: new Date(l.decisao_em), observacao: l.decisao_obs } : null
   };
+}
+
+export type ResultadoDoCancelamento = { ok: true } | { ok: false; status: 403 | 422; mensagem: string };
+
+const SO_O_RESPONSAVEL = 'Só o Morador responsável pode cancelar este Agendamento.';
+
+/**
+ * Só o Morador responsável cancela, no papel de Morador. Quem não é o responsável, e um Agendamento que não existe,
+ * recebem a mesma recusa, para não revelar quais Agendamentos existem.
+ */
+export function cancelar(db: Banco, pessoa: Pessoa, papelAtivo: Papel, id: string, agora: Date, cfg: Config): ResultadoDoCancelamento {
+  const l = db.prepare('SELECT morador_id, inicio, fim, estado FROM agendamentos WHERE id = ?').get(id) as
+    { morador_id: string; inicio: number; fim: number; estado: string } | undefined;
+  if (papelAtivo !== 'morador' || !l || l.morador_id !== pessoa.id) return { ok: false, status: 403, mensagem: SO_O_RESPONSAVEL };
+
+  const pode = podeCancelar({ estado: l.estado, inicio: new Date(l.inicio), fim: new Date(l.fim) }, agora, cfg);
+  if (!pode.pode) return { ok: false, status: 422, mensagem: pode.motivo };
+
+  db.exec('BEGIN');
+  try {
+    db.prepare("UPDATE agendamentos SET estado = 'cancelado' WHERE id = ?").run(id);
+    db.prepare("INSERT INTO auditoria (id, tipo, agendamento_id, pessoa_id, em, observacao) VALUES (?, 'cancelamento', ?, ?, ?, '')")
+      .run(randomUUID(), id, pessoa.id, agora.getTime());
+    db.exec('COMMIT');
+  } catch (erro) {
+    db.exec('ROLLBACK');
+    throw erro;
+  }
+  return { ok: true };
 }

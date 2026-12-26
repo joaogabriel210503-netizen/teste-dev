@@ -5,7 +5,7 @@ import { extname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Banco } from '../banco.ts';
 import type { Config } from '../config.ts';
-import { agendamentoDoApartamento, agendar, listarAgendamentos, ocupacoesVisiveis } from '../agendamentos.ts';
+import { agendamentoDoApartamento, agendar, cancelar, listarAgendamentos, ocupacoesVisiveis } from '../agendamentos.ts';
 import { diaValido, hhmm, localDe, minutosDe } from '../dominio/tempo.ts';
 import { buscarPorEmail, papelInicial, type Pessoa } from '../pessoas.ts';
 import { conferirSenha, HASH_FALSO } from '../senha.ts';
@@ -161,7 +161,18 @@ export function criarApp(op: Opcoes): RequestListener {
       const a = agendamentoDoApartamento(db, identificador(detalhe[1] as string), pessoa);
       // Outro Apartamento e identificador inexistente recebem a mesma resposta.
       if (!a) return responder(res, 403, telaErro(403, 'Você não tem acesso a este Agendamento.'));
-      return responder(res, 200, telaAgendamento(a, { agora: op.agora(), pessoaId: pessoa.id }));
+      const feito = url.searchParams.get('feito') === 'cancelado' ? 'cancelado' : undefined;
+      return responder(res, 200, telaAgendamento(a, { agora: op.agora(), pessoaId: pessoa.id, cfg: config, abrirCancelamento: url.searchParams.get('cancelar') === '1', feito }));
+    }
+
+    const cancelamento = /^\/morador\/agendamentos\/([^/]+)\/cancelar$/.exec(caminho);
+    if (cancelamento && metodo === 'POST') {
+      const idDoAgendamento = identificador(cancelamento[1] as string);
+      const r = cancelar(db, pessoa, papel, idDoAgendamento, op.agora(), config);
+      if (r.ok) return redirecionar(res, `/morador/agendamentos/${encodeURIComponent(idDoAgendamento)}?feito=cancelado`);
+      const a = r.status === 422 ? agendamentoDoApartamento(db, idDoAgendamento, pessoa) : null;
+      if (!a) return responder(res, r.status, telaErro(r.status, r.mensagem));
+      return responder(res, 422, telaAgendamento(a, { agora: op.agora(), pessoaId: pessoa.id, cfg: config, erro: r.mensagem }));
     }
 
     if (caminho === '/morador/agendar') {

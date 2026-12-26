@@ -35,6 +35,14 @@ export function abrirBanco(arquivo: string): Banco {
       decisao_em INTEGER,
       decisao_obs TEXT
     );
+    CREATE TABLE IF NOT EXISTS auditoria (
+      id TEXT PRIMARY KEY,
+      tipo TEXT NOT NULL,
+      agendamento_id TEXT NOT NULL REFERENCES agendamentos(id),
+      pessoa_id TEXT NOT NULL REFERENCES pessoas(id),
+      em INTEGER NOT NULL,
+      observacao TEXT NOT NULL DEFAULT ''
+    );
     CREATE INDEX IF NOT EXISTS agendamentos_inicio ON agendamentos(inicio);
   `);
   // Bancos criados antes de uma coluna nova ganham a coluna aqui.

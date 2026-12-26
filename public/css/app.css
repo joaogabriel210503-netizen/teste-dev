@@ -163,3 +163,13 @@ a.mo-oc { color: inherit; }
 .mo-prazo-data span { font-size: 15px; font-weight: 600; color: var(--aviso-texto); margin-left: 6px; }
 .mo-pequeno { font-size: 14px; color: var(--ink-3) !important; }
 .mo-citacao { margin: 10px 0 0; padding: 12px 14px; border-left: 4px solid var(--apoio-forte); border-radius: 0 var(--raio) var(--raio) 0; background: var(--apoio-wash); }
+
+.btn-perigo { background: var(--perigo-wash); border-color: var(--perigo-linha); color: var(--perigo-texto); }
+.btn[disabled] { opacity: .5; cursor: not-allowed; }
+.mo-motivo { margin: 0 0 8px; font-size: 15px; color: var(--ink-2); text-align: center; }
+.folha-fundo { position: fixed; inset: 0; z-index: 30; display: flex; align-items: flex-end; justify-content: center; }
+.folha-fora { position: absolute; inset: 0; background: rgba(18, 26, 31, .45); }
+.folha { position: relative; width: min(100%, 520px); padding: 10px 16px calc(16px + env(safe-area-inset-bottom)); border-radius: var(--raio-g) var(--raio-g) 0 0; background: var(--superficie); display: grid; gap: 10px; }
+.folha-alca { width: 40px; height: 4px; border-radius: 4px; background: var(--linha-forte); margin: 0 auto 4px; }
+.folha h2 { font-size: 19px; font-family: var(--fonte-display); }
+.folha p { margin: 0; color: var(--ink-2); }

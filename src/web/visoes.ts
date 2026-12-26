@@ -2,7 +2,7 @@
 import type { Config } from '../config.ts';
 import type { Pessoa } from '../pessoas.ts';
 import type { DetalheDeAgendamento, ItemDeLista, OcupacaoVisivel } from '../agendamentos.ts';
-import { blocosDoDia, diasDaJanela, ehProximo, rotuloDoEstado } from '../dominio/agenda.ts';
+import { blocosDoDia, diasDaJanela, ehProximo, ocupa, podeCancelar, rotuloDoEstado } from '../dominio/agenda.ts';
 import { dataHoraCurta, diaCurto, diaExtenso, diaMes, duracaoTexto, faltaTexto, hhmm, horaCurta, localDe, minutosDe } from '../dominio/tempo.ts';
 import { esc, icone, plural } from './html.ts';
 
@@ -187,7 +187,9 @@ export function telaMeus(o: { itens: ItemDeLista[]; visao: 'meus' | 'apto'; apar
   }));
 }
 
-export function telaAgendamento(a: DetalheDeAgendamento, o: { agora: Date; pessoaId: string }): string {
+export type OpcoesDoDetalhe = { agora: Date; pessoaId: string; cfg: Config; abrirCancelamento?: boolean; erro?: string; feito?: 'cancelado' };
+
+export function telaAgendamento(a: DetalheDeAgendamento, o: OpcoesDoDetalhe): string {
   const { agora } = o;
   const l = localDe(a.inicio);
   const minutos = Math.round((a.fim.getTime() - a.inicio.getTime()) / 60000);
@@ -207,9 +209,33 @@ export function telaAgendamento(a: DetalheDeAgendamento, o: { agora: Date; pesso
   if (a.estado === 'expirado' && a.prazo) {
     cartoes += `<section class="cartao mo-card"><h3>Sem decisão a tempo</h3><p>O Prazo de Aprovação (${dataHoraCurta(a.prazo)}) passou sem decisão. O pedido foi tratado como negado; os Blocos e o Limite diário do dia voltaram.</p></section>`;
   }
+  if (a.estado === 'cancelado' && a.cancelamento) {
+    cartoes += `<section class="cartao mo-card"><h3>Cancelado</h3><p>Por ${esc(a.cancelamento.porNome)} em ${dataHoraCurta(a.cancelamento.em)}. Os Blocos e o Limite diário foram liberados.</p></section>`;
+  }
+
+  const dono = a.moradorId === o.pessoaId;
+  const ativo = a.estado === 'confirmado' && a.fim > agora;
+  const verdict = podeCancelar(a, agora, o.cfg);
+  const aqui = `/morador/agendamentos/${a.id}`;
+  let rodape = '';
+  if (dono && ativo) {
+    rodape = verdict.pode
+      ? `<a class="btn btn-perigo btn-grande" href="${aqui}?cancelar=1">${icone('fechar', 18)}Cancelar Agendamento</a>`
+      : `<p class="mo-motivo">${esc(verdict.motivo)}</p><button type="button" class="btn btn-perigo btn-grande" disabled>${icone('fechar', 18)}Cancelar Agendamento</button>`;
+  } else if (!dono && ocupa(a.estado) && a.fim > agora) {
+    rodape = `<p class="mo-motivo">Só ${esc(a.moradorNome.split(' ')[0])}, responsável, pode cancelar.</p>`;
+  }
+  const folha = o.abrirCancelamento && dono && ativo && verdict.pode
+    ? `<div class="folha-fundo" role="dialog" aria-modal="true" aria-label="Cancelar este Agendamento?"><a class="folha-fora" href="${aqui}" aria-label="Manter"></a>
+<div class="folha"><span class="folha-alca" aria-hidden="true"></span><h2>Cancelar este Agendamento?</h2><p>Os Blocos e o Limite diário do dia são liberados na hora e outro Morador pode usar a Quadra.</p>
+<form method="post" action="${aqui}/cancelar"><button class="btn btn-perigo btn-grande btn-bloco" type="submit">Cancelar Agendamento</button></form><a class="btn btn-grande btn-bloco" href="${aqui}">Manter</a></div></div>`
+    : '';
+  const avisos = (o.feito === 'cancelado' ? '<p class="alerta-ok" role="status">Agendamento cancelado. A Quadra está livre de novo nesse horário.</p>' : '')
+    + (o.erro ? `<p class="erro-geral" role="alert">${esc(o.erro)}</p>` : '');
   return pagina('Agendamento', appCelular({
     titulo: 'Agendamento',
-    conteudo: ficha + cartoes,
+    conteudo: avisos + ficha + cartoes + folha,
+    rodape: rodape || undefined,
     abas: abasDoMorador(null),
     voltar: '/morador/meus'
   }));
