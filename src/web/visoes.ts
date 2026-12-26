@@ -5,6 +5,7 @@ import type { DetalheDeAgendamento, ItemDeLista, OcupacaoVisivel } from '../agen
 import type { PedidoNaFila, RegistroDeDecisao } from '../aprovacao.ts';
 import type { Aviso } from '../avisos.ts';
 import type { PessoaDaLista } from '../convites.ts';
+import type { PapelDoApp } from '../pessoas.ts';
 import { referenciaDoPedido, type LinkDaPortaria } from '../dominio/avisos.ts';
 import { blocosDoDia, diasDaJanela, ehProximo, ocupa, podeCancelar, prazoDeAprovacao, rotuloDoEstado } from '../dominio/agenda.ts';
 import { dataHoraCurta, diaCurto, diaExtenso, diaMes, diaValido, duracaoTexto, faltaTexto, hhmm, horaCurta, instanteDe, localDe, minutosDe } from '../dominio/tempo.ts';
@@ -48,12 +49,13 @@ ${nav}
 }
 
 /** Quem tem os dois papéis troca de um para o outro aqui, no topo de cada tela do app. */
-export function comSeletorDePapel(html: string, ativo: 'aprovador' | 'morador'): string {
-  const botao = (valor: 'aprovador' | 'morador', rotulo: string) =>
+export function comSeletorDePapel(html: string, ativo: PapelDoApp): string {
+  const botao = (valor: PapelDoApp, rotulo: string) =>
     `<button type="submit" name="papel" value="${valor}" aria-pressed="${ativo === valor}"${ativo === valor ? ' class="ativo"' : ''}>${rotulo}</button>`;
   const seletor = `<form class="seletor-papel" method="post" action="/papel" aria-label="Papel no app">${botao('aprovador', 'Aprovador')}${botao('morador', 'Morador')}</form>`;
+  // Só as telas com a casca do app (topo e abas) levam o seletor; erro e entrada não.
   const marca = '<main class="cel-conteudo">';
-  return html.includes(marca) ? html.replace(marca, `${seletor}\n${marca}`) : html;
+  return html.includes('<header class="cel-topo">') && html.includes(marca) ? html.replace(marca, `${seletor}\n${marca}`) : html;
 }
 
 export function telaEntrar(o: { erro?: string; email?: string } = {}): string {

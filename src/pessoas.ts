@@ -59,6 +59,8 @@ export function papeisDe(p: Pessoa): PapelDoApp[] {
   return papeis;
 }
 
+export const temPapel = (p: Pessoa, papel: string): papel is PapelDoApp => ehPapelDoApp(papel) && papeisDe(p).includes(papel);
+
 /** Quem tem acesso ao app: Aprovador entra como Aprovador; quem só tem Apartamento entra como Morador. */
 export function papelInicial(p: Pessoa): PapelDoApp | null {
   return papeisDe(p)[0] ?? null;

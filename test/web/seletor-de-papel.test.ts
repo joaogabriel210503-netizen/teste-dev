@@ -44,6 +44,16 @@ describe('quem vê o seletor', () => {
   });
 });
 
+describe('o seletor fica só nas telas do app', () => {
+  test('uma página de erro de quem tem os dois papéis não leva o seletor', async () => {
+    const helena = (await app.entrar('helena@exemplo.com')).cookie;
+    const erro = await pedidoLongo(helena);
+    assert.equal(erro.status, 403);
+    assert.doesNotMatch(erro.texto, SELETOR);
+    assert.match((await app.pedir('/aprovador/pendentes', { cookie: helena })).texto, SELETOR);
+  });
+});
+
 describe('trocar de papel', () => {
   test('entra como Aprovador, troca para Morador e volta, e cada papel mostra a sua casca', async () => {
     const helena = await app.entrar('helena@exemplo.com');
