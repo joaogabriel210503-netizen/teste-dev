@@ -239,8 +239,8 @@ export function criarApp(op: Opcoes): RequestListener {
       if (r.ok) return redirecionar(res, `/aprovador/pedidos/${encodeURIComponent(idDoPedido)}?feito=recusado`);
       const a = r.status === 422 ? pedidoParaDecidir(db, idDoPedido) : null;
       if (!a) return responder(res, r.status, telaErro(r.status, r.mensagem));
-      // Faltou ou sobrou observação: a folha continua aberta com o que foi digitado.
-      const reabrir = r.erro === 'sem-observacao' || r.erro === 'observacao-longa';
+      // Faltou observação: a folha continua aberta com o que foi digitado.
+      const reabrir = r.erro === 'sem-observacao';
       return responder(res, 422, telaPedido(a, { agora: op.agora(), pendentes: pedidosPendentes(db).length, erro: reabrir ? undefined : r.mensagem, recusa: reabrir ? { observacao, erro: r.mensagem } : undefined }));
     }
 

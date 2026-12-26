@@ -167,7 +167,8 @@ export function validarPedido(pedido: Pedido, agora: Date, cfg: Config, contexto
   if (inicio.getTime() - agora.getTime() < cfg.antecedenciaLongoH * 3600_000) {
     return no('antecedencia', `Pedidos acima de ${limite} precisam de pelo menos ${cfg.antecedenciaLongoH}h de antecedência. Com menos tempo, a Quadra aceita Agendamentos de até ${limite}.`);
   }
-  const justificativa = (pedido.justificativa ?? '').trim();
+  // O navegador conta uma quebra de linha como 1 caractere e envia 2 (CRLF): normaliza antes de contar.
+  const justificativa = (pedido.justificativa ?? '').replace(/\r\n/g, '\n').trim();
   if (!justificativa) return no('sem-justificativa', `Agendamentos acima de ${limite} pedem uma Justificativa. Explique por que precisa de mais tempo.`);
   if (justificativa.length > MAX_JUSTIFICATIVA) return no('justificativa-longa', `A Justificativa pode ter até ${MAX_JUSTIFICATIVA} caracteres.`);
   const prazo = prazoDeAprovacao(inicio, cfg);
@@ -225,16 +226,13 @@ export function podeDecidir(a: { estado: string; prazo: Date | null }, agora: Da
   return { pode: true };
 }
 
-const MAX_OBSERVACAO = 1000;
-
 export type ObservacaoDaRecusa =
   | { ok: true; observacao: string }
-  | { ok: false; erro: 'sem-observacao' | 'observacao-longa'; motivo: string };
+  | { ok: false; erro: 'sem-observacao'; motivo: string };
 
 /** A recusa pede uma observação para o Morador entender o motivo. Só espaços conta como vazia. */
 export function observacaoDaRecusa(texto: string | undefined): ObservacaoDaRecusa {
   const observacao = (texto ?? '').trim();
   if (!observacao) return { ok: false, erro: 'sem-observacao', motivo: 'Escreva uma observação para o Morador entender o motivo da recusa.' };
-  if (observacao.length > MAX_OBSERVACAO) return { ok: false, erro: 'observacao-longa', motivo: `A observação pode ter até ${MAX_OBSERVACAO} caracteres.` };
   return { ok: true, observacao };
 }

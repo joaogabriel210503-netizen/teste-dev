@@ -299,7 +299,7 @@ export function telaPedido(a: DetalheDeAgendamento, o: { agora: Date; pendentes:
     ? `<div class="folha-fundo" role="dialog" aria-modal="true" aria-label="Recusar pedido"><a class="folha-fora" href="${endereco}" aria-label="Fechar"></a>
 <div class="folha"><span class="folha-alca" aria-hidden="true"></span><h2>Recusar pedido</h2>
 <form method="post" action="${endereco}/recusar"><p>${esc(a.moradorNome.split(' ')[0])} vai ver esta observação. Explique o motivo.</p>${o.recusa.erro ? `<p class="erro-geral" role="alert">${esc(o.recusa.erro)}</p>` : ''}
-<div class="campo"><label for="ap-obs">Observação para o Morador</label><textarea id="ap-obs" name="obs" rows="5" maxlength="1000" placeholder="Ex.: Nesse dia a Quadra estará em manutenção.">${esc(o.recusa.observacao)}</textarea></div>
+<div class="campo"><label for="ap-obs">Observação para o Morador</label><textarea id="ap-obs" name="obs" rows="5" placeholder="Ex.: Nesse dia a Quadra estará em manutenção.">${esc(o.recusa.observacao)}</textarea></div>
 <button class="btn btn-perigo btn-grande btn-bloco" type="submit">Recusar pedido</button></form></div></div>`
     : '';
   return pagina('Pedido', appCelular({ titulo: 'Pedido', conteudo: avisos + ficha + cartoes + folha, rodape, abas: abasDoAprovador(null, o.pendentes), voltar: '/aprovador/pendentes' }));

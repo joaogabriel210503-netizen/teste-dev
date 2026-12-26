@@ -46,9 +46,4 @@ describe('observação da recusa', () => {
       assert.deepEqual(observacaoDaRecusa(texto), { ok: false, erro: 'sem-observacao', motivo: 'Escreva uma observação para o Morador entender o motivo da recusa.' });
     }
   });
-
-  test('até 1000 caracteres vale; 1001 não', () => {
-    assert.equal(observacaoDaRecusa('a'.repeat(1000)).ok, true);
-    assert.deepEqual(observacaoDaRecusa('a'.repeat(1001)), { ok: false, erro: 'observacao-longa', motivo: 'A observação pode ter até 1000 caracteres.' });
-  });
 });

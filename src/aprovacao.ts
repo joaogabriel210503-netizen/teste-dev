@@ -23,7 +23,7 @@ export function pedidoParaDecidir(db: Banco, id: string): DetalheDeAgendamento |
   return a && a.justificativa !== null ? a : null;
 }
 
-export type ErroDaDecisao = 'sem-permissao' | 'nao-encontrado' | 'ja-decidido' | 'prazo-vencido' | 'sem-observacao' | 'observacao-longa';
+export type ErroDaDecisao = 'sem-permissao' | 'nao-encontrado' | 'ja-decidido' | 'prazo-vencido' | 'sem-observacao';
 
 export type ResultadoDaDecisao =
   | { ok: true }

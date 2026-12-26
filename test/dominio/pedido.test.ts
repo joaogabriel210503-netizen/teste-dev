@@ -243,6 +243,9 @@ describe('pedido acima do Limite de três horas', () => {
   test('uma Justificativa longa demais é recusada', () => {
     assert.ok(longo('2026-12-30', '10:00', '13:30', 'a'.repeat(1000)).ok);
     assert.equal(recusa(longo('2026-12-30', '10:00', '13:30', 'a'.repeat(1001))).erro, 'justificativa-longa');
+    // O navegador conta uma quebra de linha como 1 caractere e envia 2 (CRLF): o servidor conta como o navegador.
+    assert.ok(longo('2026-12-30', '10:00', '13:30', 'a\r\n'.repeat(500)).ok, '500 linhas de 1 letra');
+    assert.equal(recusa(longo('2026-12-30', '10:00', '13:30', 'a\r\n'.repeat(501))).erro, 'justificativa-longa');
   });
 
   test('a antecedência é checada antes da Justificativa', () => {

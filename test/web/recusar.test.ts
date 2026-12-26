@@ -51,13 +51,18 @@ describe('roteiro "Recusa sem observação é bloqueada"', () => {
     }
   });
 
-  test('o que foi digitado volta no campo, e o HTML é escapado', async () => {
+  test('o HTML da observação é escapado e uma observação longa não é barrada', async () => {
+    const longa = 'x'.repeat(5000);
     const r = await recusar(id, '   ');
     assert.ok(!r.texto.includes('<script>'));
-    const r2 = await recusar(id, 'x'.repeat(1001));
-    assert.equal(r2.status, 422);
-    assert.match(r2.texto, /A observação pode ter até 1000 caracteres\./);
-    assert.match(r2.texto, /x{1001}/);
+    assert.match(r.texto, /<textarea[^>]*name="obs"/);
+    assert.equal(registros(id), 0);
+    const outro = semear(app.db, { email: 'teodoro@exemplo.com', inicio: '2027-06-01T09:00:00-03:00', fim: '2027-06-01T14:00:00-03:00', estado: 'pendente', justificativa: 'Evento', prazo: '2027-05-31T09:00:00-03:00' });
+    assert.equal((await recusar(outro, `<b>${longa}</b>`)).status, 303);
+    const gravada = (app.db.prepare('SELECT decisao_obs FROM agendamentos WHERE id = ?').get(outro) as { decisao_obs: string }).decisao_obs;
+    assert.equal(gravada.length, longa.length + 7);
+    const detalhe = await app.pedir(`/aprovador/pedidos/${outro}`, { cookie: helena });
+    assert.ok(!detalhe.texto.includes('<b>x'), 'a observação não vira HTML');
   });
 
   test('com observação a recusa vale: vira Recusado, grava a auditoria e avisa o Morador', async () => {
