@@ -1,6 +1,6 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { observacaoDaRecusa, podeDecidir } from '../../src/dominio/agenda.ts';
+import { observacaoDaRecusa, podeDecidir, prazoVenceu } from '../../src/dominio/agenda.ts';
 
 const agora = new Date('2026-12-28T09:00:00-03:00');
 const pedido = (estado: string, prazo: Date | null) => ({ estado, prazo, fim: new Date('2027-01-06T14:00:00-03:00') });
@@ -45,5 +45,15 @@ describe('observação da recusa', () => {
     for (const texto of ['', '   ', '\n\t ', undefined]) {
       assert.deepEqual(observacaoDaRecusa(texto), { ok: false, erro: 'sem-observacao', motivo: 'Escreva uma observação para o Morador entender o motivo da recusa.' });
     }
+  });
+});
+
+describe('quando o Prazo de Aprovação venceu', () => {
+  const prazo = new Date('2027-01-05T09:00:00-03:00');
+
+  test('no instante exato do prazo já venceu; um segundo antes ainda não', () => {
+    assert.equal(prazoVenceu(prazo, new Date('2027-01-05T08:59:59-03:00')), false);
+    assert.equal(prazoVenceu(prazo, new Date('2027-01-05T09:00:00-03:00')), true);
+    assert.equal(prazoVenceu(prazo, new Date('2027-01-05T09:00:01-03:00')), true);
   });
 });
