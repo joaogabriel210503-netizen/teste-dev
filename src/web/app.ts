@@ -10,21 +10,30 @@ import { abrirAviso, avisosDoMorador, lerTodos, naoLidos, pedidoParaPortaria } f
 import { linkDaPortaria, telefoneDaPortaria } from '../dominio/avisos.ts';
 import { aceitarConvite, cadastrarMorador, CONVITE_INVALIDO, enviarConvite, listarPessoas, pessoaDoConvite, reenviarConvite } from '../convites.ts';
 import type { EnviarEmail } from '../email.ts';
+import { criarLimitador, LIMITES_PADRAO, type Limites, type Veredito } from '../limitador.ts';
 import { definirAprovador } from '../papeis.ts';
 import { aprovar, pedidoParaDecidir, pedidosPendentes, recusar, registroDeDecisoes } from '../aprovacao.ts';
 import { diaValido, hhmm, localDe, minutosDe } from '../dominio/tempo.ts';
-import { buscarPorEmail, papeisDe, papelInicial, type PapelDoApp, type Pessoa } from '../pessoas.ts';
+import { buscarPorEmail, normalizarEmail, papeisDe, papelInicial, type PapelDoApp, type Pessoa } from '../pessoas.ts';
 import { conferirSenha, HASH_FALSO, SEM_SENHA } from '../senha.ts';
 import { criarSessao, DURACAO_SESSAO_MS, encerrarSessao, papelDaSessao, pessoaDaSessao, trocarPapelDaSessao } from '../sessoes.ts';
 import { abasDoAprovador, abasDoMorador, comSeletorDePapel, telaAvisos, ehFeitoDeMoradores, telaConvite, telaConviteInvalido, telaMoradores, telaAgenda, telaAgendamento, telaAgendar, telaMeus, telaConta, telaEntrar, telaDecisoes, telaErro, telaPedido, telaPendentes } from './visoes.ts';
 
-export type Opcoes = { db: Banco; config: Config; agora: () => Date; cookieSeguro: boolean; enviarEmail: EnviarEmail; urlBase: string };
+export type Opcoes = {
+  db: Banco; config: Config; agora: () => Date; cookieSeguro: boolean; enviarEmail: EnviarEmail; urlBase: string;
+  limites?: Partial<Limites>;
+  /** Atrás de um proxy reverso, o IP de quem pede é o último endereço de X-Forwarded-For. Sem proxy, esse cabeçalho é ignorado. */
+  confiarProxy?: boolean;
+};
 
 const PUBLICO = fileURLToPath(new URL('../../public', import.meta.url));
 const TIPOS: Record<string, string> = {
   '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.png': 'image/png'
 };
 const MAX_CORPO = 16 * 1024;
+const MAX_CAMPOS = 40;
+const MAX_VALOR = 8192;
+const TIPO_DO_FORMULARIO = 'application/x-www-form-urlencoded';
 
 // Arquivos estáticos carregados na subida: só o que está nesta tabela é servido, então não há caminho a atravessar.
 const estaticos = new Map<string, { tipo: string; dados: Buffer }>();
@@ -72,7 +81,22 @@ async function lerCorpo(req: IncomingMessage): Promise<URLSearchParams | null> {
     if (total > MAX_CORPO) return null;
     partes.push(parte as Buffer);
   }
-  return new URLSearchParams(Buffer.concat(partes).toString('utf8'));
+  const campos = new URLSearchParams(Buffer.concat(partes).toString('utf8'));
+  let quantos = 0;
+  for (const [, valor] of campos) {
+    if (++quantos > MAX_CAMPOS || valor.length > MAX_VALOR) return null;
+  }
+  return campos;
+}
+
+/** O IP de quem pede: o do socket, ou o último de X-Forwarded-For quando há proxy confiável. Só serve de chave de rate limit. */
+function ipDe(req: IncomingMessage, confiarProxy: boolean): string {
+  if (confiarProxy) {
+    const encaminhado = req.headers['x-forwarded-for'];
+    const ultimo = (Array.isArray(encaminhado) ? encaminhado.join(',') : encaminhado)?.split(',').at(-1)?.trim();
+    if (ultimo) return ultimo;
+  }
+  return req.socket.remoteAddress ?? 'desconhecido';
 }
 
 /** Só aceita POST feito pelas páginas do próprio app: a origem precisa ser o mesmo host. */
@@ -89,6 +113,11 @@ function identificador(bruto: string): string {
 
 export function criarApp(op: Opcoes): RequestListener {
   const { db, config } = op;
+  const limites: Limites = { ...LIMITES_PADRAO, ...op.limites };
+  const limitador = criarLimitador(op.agora);
+
+  const muitasTentativas = (res: ServerResponse, v: Extract<Veredito, { ok: false }>) =>
+    responder(res, 429, telaErro(429, 'Muitas tentativas. Espere alguns minutos e tente de novo.'), 'text/html; charset=utf-8', { 'retry-after': String(v.esperaS) });
 
   function cookieDeSessao(token: string, maxAge: number) {
     return `sid=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${op.cookieSeguro ? '; Secure' : ''}`;
@@ -111,7 +140,16 @@ export function criarApp(op: Opcoes): RequestListener {
       if (arquivo) return responder(res, 200, arquivo.dados, arquivo.tipo, { 'cache-control': 'public, max-age=300' });
     }
 
-    if (metodo === 'POST' && !origemConfere(req)) return responder(res, 403, telaErro(403, 'Pedido recusado: a origem não confere.'));
+    const ip = ipDe(req, op.confiarProxy ?? false);
+    if (metodo === 'POST') {
+      const v = limitador.gastar(`post:${ip}`, limites.postPorIp);
+      if (!v.ok) return muitasTentativas(res, v);
+      if (!origemConfere(req)) return responder(res, 403, telaErro(403, 'Pedido recusado: a origem não confere.'));
+      // Só formulário comum: nada de JSON, multipart nem arquivo. O app não recebe upload.
+      const tipo = (req.headers['content-type'] ?? '').split(';')[0]?.trim().toLowerCase();
+      if (tipo !== TIPO_DO_FORMULARIO) return responder(res, 415, telaErro(415, 'Tipo de conteúdo não aceito.'));
+      if (Number(req.headers['content-length'] ?? 0) > MAX_CORPO) return responder(res, 413, telaErro(413, 'Pedido grande demais.'));
+    }
 
     const pessoa = quemEsta(req);
     const sid = lerCookie(req, 'sid');
@@ -126,11 +164,19 @@ export function criarApp(op: Opcoes): RequestListener {
         if (!corpo) return responder(res, 413, telaErro(413, 'Pedido grande demais.'));
         const email = corpo.get('email') ?? '';
         const senha = corpo.get('senha') ?? '';
+        // Falhas demais travam antes de gastar tempo de CPU com a senha. Vale igual para e-mail que não existe.
+        const chaveDaConta = `login:${normalizarEmail(email)}|${ip}`;
+        const chaveDoIp = `login-ip:${ip}`;
+        const travado = [limitador.bloqueado(chaveDaConta, limites.loginFalhasPorEmailEIp), limitador.bloqueado(chaveDoIp, limites.loginFalhasPorIp)].find((v) => !v.ok);
+        if (travado && !travado.ok) return muitasTentativas(res, travado);
         const achada = buscarPorEmail(db, email);
         const confere = conferirSenha(senha, achada && achada.senhaHash !== SEM_SENHA ? achada.senhaHash : HASH_FALSO);
         if (!achada || !confere) {
+          limitador.gastar(chaveDaConta, limites.loginFalhasPorEmailEIp);
+          limitador.gastar(chaveDoIp, limites.loginFalhasPorIp);
           return responder(res, 200, telaEntrar({ email, erro: 'E-mail ou senha incorretos. Só Moradores cadastrados por um Aprovador entram no app.' }));
         }
+        limitador.zerar(chaveDaConta);
         if (!papelInicial(achada)) {
           return responder(res, 200, telaEntrar({ email, erro: 'Esta pessoa não tem acesso ao app no momento.' }));
         }
@@ -148,6 +194,9 @@ export function criarApp(op: Opcoes): RequestListener {
     // O link do convite é público: quem o tem ainda não tem senha nem sessão.
     const convite = /^\/convite\/([^/]+)$/.exec(caminho);
     if (convite) {
+      // Quem tenta adivinhar links de convite é travado: cada tentativa, certa ou errada, conta.
+      const v = limitador.gastar(`convite:${ip}`, limites.conviteTentativasPorIp);
+      if (!v.ok) return muitasTentativas(res, v);
       const token = identificador(convite[1] as string);
       if (metodo === 'GET') {
         const quem = pessoaDoConvite(db, token, op.agora());
@@ -304,6 +353,10 @@ export function criarApp(op: Opcoes): RequestListener {
       if (!corpo) return responder(res, 413, telaErro(413, 'Pedido grande demais.'));
       // Só nome, e-mail e Apartamento vêm do formulário. Papel, senha e estado do convite são do servidor.
       const dados = { nome: corpo.get('nome') ?? '', email: corpo.get('email') ?? '', apartamento: corpo.get('apartamento') ?? '' };
+      if (papel === 'aprovador') {
+        const v = limitador.gastar(`convite-aprovador:${pessoa.id}`, limites.conviteEmailPorAprovador);
+        if (!v.ok) return muitasTentativas(res, v);
+      }
       const r = cadastrarMorador(db, pessoa, papel, dados, op.agora());
       if (!r.ok) {
         if (r.status === 403) return responder(res, 403, telaErro(403, r.mensagem));
@@ -325,7 +378,14 @@ export function criarApp(op: Opcoes): RequestListener {
 
     const reenvio = /^\/aprovador\/moradores\/([^/]+)\/convite$/.exec(caminho);
     if (reenvio && metodo === 'POST') {
-      const r = reenviarConvite(db, pessoa, papel, identificador(reenvio[1] as string), op.agora());
+      const alvoDoConvite = identificador(reenvio[1] as string);
+      if (papel === 'aprovador') {
+        const doAprovador = limitador.gastar(`convite-aprovador:${pessoa.id}`, limites.conviteEmailPorAprovador);
+        if (!doAprovador.ok) return muitasTentativas(res, doAprovador);
+        const dapessoa = limitador.gastar(`convite-pessoa:${alvoDoConvite}`, limites.conviteEmailPorPessoa);
+        if (!dapessoa.ok) return muitasTentativas(res, dapessoa);
+      }
+      const r = reenviarConvite(db, pessoa, papel, alvoDoConvite, op.agora());
       if (!r.ok) return responder(res, r.status, telaErro(r.status, r.mensagem));
       const saiu = await enviarConvite(op.enviarEmail, { pessoa: r.pessoa, convite: r.convite, convidadoPor: pessoa.nome, cfg: config, urlBase: op.urlBase });
       return redirecionar(res, `/aprovador/moradores?feito=${saiu ? 'reenviado' : 'falha-reenvio'}`);

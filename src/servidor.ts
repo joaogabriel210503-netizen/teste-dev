@@ -23,7 +23,16 @@ if (cookieSeguro && !urlBase.startsWith('https://')) {
   console.warn('Atenção: QUADRA_URL_BASE não é https. O link do convite, que leva o token, sairia por http. Defina QUADRA_URL_BASE com o endereço https do app.');
 }
 
-http.createServer(criarApp({ db, config, agora: () => new Date(), cookieSeguro, enviarEmail, urlBase })).listen(porta, host, () => {
+// Atrás de um proxy reverso (nginx, Caddy, a plataforma de hospedagem), o IP de quem pede vem de X-Forwarded-For.
+// Ligue só se o proxy sobrescreve esse cabeçalho: senão qualquer um forja o próprio IP e escapa do rate limit.
+const confiarProxy = process.env.QUADRA_CONFIAR_PROXY === '1';
+
+const servidor = http.createServer(criarApp({ db, config, agora: () => new Date(), cookieSeguro, enviarEmail, urlBase, confiarProxy }));
+// Conexões lentas não seguram o processo: cabeçalho em 15s, pedido inteiro em 30s, ociosa em 5s.
+servidor.headersTimeout = 15_000;
+servidor.requestTimeout = 30_000;
+servidor.keepAliveTimeout = 5_000;
+servidor.listen(porta, host, () => {
   console.log(`Jogo Marcado em http://${host}:${porta}`);
 });
 
