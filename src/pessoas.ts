@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Banco } from './banco.ts';
-import { gerarHash } from './senha.ts';
+import { gerarHash, SEM_SENHA } from './senha.ts';
 
 export type Pessoa = {
   id: string;
@@ -25,6 +25,14 @@ export function criarPessoa(db: Banco, dados: { nome: string; email: string; apa
   db.prepare('INSERT INTO pessoas (id, nome, email, apartamento, aprovador, senha_hash) VALUES (?, ?, ?, ?, ?, ?)')
     .run(id, dados.nome, normalizarEmail(dados.email), dados.apartamento, dados.aprovador ? 1 : 0, gerarHash(dados.senha));
   return { id, nome: dados.nome, email: normalizarEmail(dados.email), apartamento: dados.apartamento, aprovador: dados.aprovador };
+}
+
+/** Cadastra quem foi convidado: sem senha ainda, que a própria pessoa cria pelo link do convite. */
+export function criarPessoaConvidada(db: Banco, dados: { nome: string; email: string; apartamento: string }): Pessoa {
+  const id = randomUUID();
+  db.prepare('INSERT INTO pessoas (id, nome, email, apartamento, aprovador, senha_hash) VALUES (?, ?, ?, ?, 0, ?)')
+    .run(id, dados.nome, dados.email, dados.apartamento, SEM_SENHA);
+  return { id, nome: dados.nome, email: dados.email, apartamento: dados.apartamento, aprovador: false };
 }
 
 export function buscarPorEmail(db: Banco, email: string): PessoaComSenha | null {

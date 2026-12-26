@@ -6,6 +6,9 @@ import { randomUUID } from 'node:crypto';
 import type { Banco } from '../../src/banco.ts';
 import { criarPessoa } from '../../src/pessoas.ts';
 import { criarApp } from '../../src/web/app.ts';
+import type { Email } from '../../src/email.ts';
+
+export const URL_BASE = 'https://quadra.exemplo.com.br';
 
 // Segunda-feira, 28/12/2026, 09:00 no fuso do Condomínio.
 export const AGORA = new Date('2026-12-28T09:00:00-03:00');
@@ -22,7 +25,11 @@ export async function iniciar(ajustes: Partial<Config> = {}) {
   criarPessoa(db, { nome: 'Wagner Teixeira', email: 'wagner@exemplo.com', apartamento: null, aprovador: true, senha: SENHA });
   criarPessoa(db, { nome: 'Visitante', email: 'visitante@exemplo.com', apartamento: null, aprovador: false, senha: SENHA });
   const relogio = { agora: AGORA };
-  const servidor = http.createServer(criarApp({ db, config, agora: () => relogio.agora, cookieSeguro: false }));
+  // Os e-mails não saem: ficam capturados aqui. `emailFalha.ativo` simula o provedor fora do ar.
+  const emails: Email[] = [];
+  const emailFalha = { ativo: false };
+  const enviarEmail = async (e: Email) => { if (emailFalha.ativo) throw new Error('provedor fora do ar'); emails.push(e); };
+  const servidor = http.createServer(criarApp({ db, config, agora: () => relogio.agora, cookieSeguro: false, enviarEmail, urlBase: URL_BASE }));
   await new Promise<void>((ok) => servidor.listen(0, '127.0.0.1', ok));
   const base = `http://127.0.0.1:${(servidor.address() as AddressInfo).port}`;
 
@@ -46,7 +53,7 @@ export async function iniciar(ajustes: Partial<Config> = {}) {
     return { ...r, cookie };
   }
 
-  return { pedir, entrar, base, relogio, config, fechar: () => servidor.close(), db };
+  return { pedir, entrar, base, relogio, config, emails, emailFalha, fechar: () => servidor.close(), db };
 }
 
 /** Grava um Agendamento direto no banco, para preparar cenários que as telas ainda não criam. */

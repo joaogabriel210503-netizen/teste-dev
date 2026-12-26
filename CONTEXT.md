@@ -52,6 +52,9 @@ O turno em que a administração do Condomínio atende e decide Aprovações: se
 **Portaria**:
 A portaria do Condomínio. Não usa o app nem decide Aprovações; é só o contato que o Morador procura para cobrar um Agendamento pendente.
 
+**Convite**:
+O e-mail com um link para a pessoa cadastrada por um Aprovador criar a própria senha e entrar no app. O link vale por 7 dias e só pode ser usado uma vez; o Aprovador reenvia quando vence, e o reenvio invalida o link anterior. Não há "esqueci a senha": quem perde o acesso pede um novo Convite. É o único e-mail que o produto envia.
+
 **Aviso**:
 Mensagem que o app deixa para um Morador sobre um pedido dele: aprovado, recusado, expirado, ou "vence em 1 hora" (1h antes do Prazo de Aprovação, com o contato da Portaria). Só existe dentro do app: não há WhatsApp, e-mail nem push, e o único canal externo é o link para a Portaria. O Aprovador não recebe Avisos; ele vê a fila de pedidos pendentes.
 

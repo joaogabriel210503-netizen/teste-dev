@@ -3,6 +3,9 @@ import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 
 const TAMANHO = 64;
 
+/** Quem foi convidado e ainda não criou a senha. Não é um hash válido, então nenhuma senha confere. */
+export const SEM_SENHA = '!';
+
 export function gerarHash(senha: string): string {
   const sal = randomBytes(16);
   const hash = scryptSync(senha, sal, TAMANHO);

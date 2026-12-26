@@ -15,6 +15,7 @@ export type Config = {
   avisoPrazoMin: number;
   expediente: Expediente;
   portaria: string;
+  condominio: string;
 };
 
 export const configPadrao: Config = {
@@ -29,7 +30,8 @@ export const configPadrao: Config = {
   avisoPrazoMin: 60,
   // 0 = domingo. Segunda a sexta 8h–17h30, sábado 8h–12h, domingo sem Expediente.
   expediente: { 0: null, 1: [480, 1050], 2: [480, 1050], 3: [480, 1050], 4: [480, 1050], 5: [480, 1050], 6: [480, 720] },
-  portaria: ''
+  portaria: '',
+  condominio: 'Condomínio'
 };
 
 function inteiro(env: NodeJS.ProcessEnv, nome: string, padrao: number, minimo: number): number {
@@ -79,7 +81,8 @@ export function carregarConfig(env: NodeJS.ProcessEnv = process.env): Config {
     cancelaH: inteiro(env, 'QUADRA_CANCELA_H', p.cancelaH, 0),
     avisoPrazoMin: inteiro(env, 'QUADRA_AVISO_PRAZO_MIN', p.avisoPrazoMin, 1),
     expediente: expediente(env, p.expediente),
-    portaria: (env.QUADRA_PORTARIA ?? p.portaria).replace(/\D/g, '')
+    portaria: (env.QUADRA_PORTARIA ?? p.portaria).replace(/\D/g, ''),
+    condominio: (env.QUADRA_CONDOMINIO ?? '').trim() || p.condominio
   };
   if (cfg.abre >= cfg.fecha) throw new Error('QUADRA_ABRE precisa ser antes de QUADRA_FECHA.');
   if ((cfg.fecha - cfg.abre) % cfg.bloco !== 0) throw new Error('O Horário de funcionamento precisa caber em Blocos inteiros.');

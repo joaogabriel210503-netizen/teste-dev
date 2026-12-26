@@ -4,6 +4,7 @@ import type { Pessoa } from '../pessoas.ts';
 import type { DetalheDeAgendamento, ItemDeLista, OcupacaoVisivel } from '../agendamentos.ts';
 import type { PedidoNaFila, RegistroDeDecisao } from '../aprovacao.ts';
 import type { Aviso } from '../avisos.ts';
+import type { PessoaDaLista } from '../convites.ts';
 import { referenciaDoPedido, type LinkDaPortaria } from '../dominio/avisos.ts';
 import { blocosDoDia, diasDaJanela, ehProximo, ocupa, podeCancelar, prazoDeAprovacao, rotuloDoEstado } from '../dominio/agenda.ts';
 import { dataHoraCurta, diaCurto, diaExtenso, diaMes, diaValido, duracaoTexto, faltaTexto, hhmm, horaCurta, instanteDe, localDe, minutosDe } from '../dominio/tempo.ts';
@@ -286,11 +287,84 @@ export function telaAvisos(o: { avisos: Aviso[]; naoLidos: number; portariaConfi
   }));
 }
 
-export function abasDoAprovador(ativo: 'pendentes' | 'decisoes' | null, pendentes: number): Aba[] {
+export function abasDoAprovador(ativo: 'pendentes' | 'moradores' | 'decisoes' | null, pendentes: number): Aba[] {
   return [
     { rotulo: 'Pendentes', icone: 'relogio', href: '/aprovador/pendentes', ativo: ativo === 'pendentes', contagem: pendentes },
+    { rotulo: 'Moradores', icone: 'usuario', href: '/aprovador/moradores', ativo: ativo === 'moradores' },
     { rotulo: 'Decisões', icone: 'tarefas', href: '/aprovador/decisoes', ativo: ativo === 'decisoes' }
   ];
+}
+
+const AVISO_DA_LISTA = {
+  cadastrado: ['alerta-ok', 'Morador cadastrado. O convite foi enviado por e-mail.'],
+  reenviado: ['alerta-ok', 'Convite reenviado por e-mail.'],
+  'sem-email': ['erro-geral', 'Morador cadastrado, mas o e-mail do convite não saiu. Abra o Morador e use Reenviar convite.'],
+  'falha-reenvio': ['erro-geral', 'O e-mail do convite não saiu. Tente reenviar de novo em instantes.']
+} as const;
+
+export type FolhaDeMoradores =
+  | { tipo: 'cadastro'; rascunho: { nome: string; email: string; apartamento: string }; erro?: string }
+  | { tipo: 'pessoa'; pessoa: PessoaDaLista };
+
+export function telaMoradores(o: { pessoas: PessoaDaLista[]; pendentes: number; feito?: keyof typeof AVISO_DA_LISTA; folha?: FolhaDeMoradores }): string {
+  const linha = (p: PessoaDaLista) => {
+    const situacao = p.entrou ? 'Já entrou no app' : '';
+    const texto = [p.aprovador ? 'Aprovador' : '', p.apartamento ? `Apto ${p.apartamento}` : '', situacao].filter(Boolean).join(' · ');
+    const selo = p.convite === 'pendente' ? '<span class="selo selo-alerta">Convite pendente</span>' : p.convite === 'vencido' ? '<span class="selo selo-perigo">Convite vencido</span>' : '';
+    return `<li><a href="/aprovador/moradores?pessoa=${esc(p.id)}" class="cel-lista-linha"><span class="cel-lista-meio"><strong>${esc(p.nome)}</strong><small>${esc(texto)}</small></span><span class="cel-lista-dir">${selo}</span>${icone('avancar', 18)}</a></li>`;
+  };
+  const porApartamento = (a: PessoaDaLista, b: PessoaDaLista) => (a.apartamento ?? '').localeCompare(b.apartamento ?? '', 'pt-BR', { numeric: true }) || a.nome.localeCompare(b.nome, 'pt-BR');
+  const aprovadores = o.pessoas.filter((p) => p.aprovador).sort(porApartamento);
+  const moradores = o.pessoas.filter((p) => !p.aprovador).sort(porApartamento);
+  const grupo = (titulo: string, lista: PessoaDaLista[]) => lista.length ? `<h2 class="cel-lista-titulo">${titulo}</h2><ul class="cel-lista">${lista.map(linha).join('')}</ul>` : '';
+  const aviso = o.feito ? `<p class="${AVISO_DA_LISTA[o.feito][0]}" role="${o.feito === 'cadastrado' || o.feito === 'reenviado' ? 'status' : 'alert'}">${AVISO_DA_LISTA[o.feito][1]}</p>` : '';
+
+  let folha = '';
+  if (o.folha?.tipo === 'cadastro') {
+    const r = o.folha.rascunho;
+    folha = `<div class="folha-fundo" role="dialog" aria-modal="true" aria-label="Cadastrar Morador"><a class="folha-fora" href="/aprovador/moradores" aria-label="Fechar"></a>
+<div class="folha"><span class="folha-alca" aria-hidden="true"></span><h2>Cadastrar Morador</h2>
+<form method="post" action="/aprovador/moradores">${o.folha.erro ? `<p class="erro-geral" role="alert">${esc(o.folha.erro)}</p>` : ''}
+<div class="campo"><label for="ap-nome">Nome completo</label><input id="ap-nome" name="nome" type="text" autocomplete="off" value="${esc(r.nome)}"></div>
+<div class="campo"><label for="ap-email">E-mail</label><input id="ap-email" name="email" type="email" inputmode="email" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(r.email)}"><span class="ajuda">A pessoa recebe um convite por e-mail para criar a própria senha.</span></div>
+<div class="campo"><label for="ap-apto">Apartamento</label><input id="ap-apto" name="apartamento" type="text" inputmode="numeric" placeholder="Ex.: 304" value="${esc(r.apartamento)}"><span class="ajuda">Só quem mora no Condomínio entra no app.</span></div>
+<button type="submit" class="btn btn-primario btn-grande btn-bloco">${icone('mais', 18)}Cadastrar Morador</button></form></div></div>`;
+  } else if (o.folha?.tipo === 'pessoa') {
+    const p = o.folha.pessoa;
+    const reenviar = p.convite
+      ? `<p class="ap-nota">${p.convite === 'vencido' ? 'O convite venceu.' : 'O convite ainda vale.'} Reenviar gera um link novo e o anterior deixa de funcionar.</p>
+<form method="post" action="/aprovador/moradores/${esc(p.id)}/convite"><button type="submit" class="btn btn-primario btn-grande btn-bloco">Reenviar convite</button></form>`
+      : '';
+    folha = `<div class="folha-fundo" role="dialog" aria-modal="true" aria-label="${esc(p.nome)}"><a class="folha-fora" href="/aprovador/moradores" aria-label="Fechar"></a>
+<div class="folha"><span class="folha-alca" aria-hidden="true"></span><h2>${esc(p.nome)}</h2>
+<p><strong>${p.aprovador ? 'Aprovador' : 'Morador'}</strong> · ${p.apartamento ? `Apto ${esc(p.apartamento)}` : 'Não mora no Condomínio'}</p><p>${esc(p.email)}</p>
+<p>${p.entrou ? 'Já entrou no app.' : 'Ainda não criou a senha.'}</p>${reenviar}<a class="btn btn-grande btn-bloco" href="/aprovador/moradores">Fechar</a></div></div>`;
+  }
+  const subtitulo = `${plural(moradores.length, 'Morador cadastrado', 'Moradores cadastrados')} e ${plural(aprovadores.length, 'Aprovador', 'Aprovadores')}`;
+  return pagina('Moradores', appCelular({
+    titulo: 'Moradores', subtitulo,
+    conteudo: aviso + grupo('Aprovadores', aprovadores) + grupo('Moradores', moradores) + folha,
+    rodape: `<a class="btn btn-primario btn-grande" href="/aprovador/moradores?cadastrar=1">${icone('mais', 18)}Cadastrar Morador</a>`,
+    abas: abasDoAprovador('moradores', o.pendentes)
+  }));
+}
+
+export function telaConvite(o: { nome: string; acao: string; erro?: string }): string {
+  return pagina('Criar senha', `<div class="cel cel-acesso"><main class="cel-conteudo">
+<img src="/assets/logo.svg" alt="Jogo Marcado" class="cel-acesso-logo">
+<h1 class="cel-acesso-titulo">Crie sua senha</h1>
+<p class="cel-acesso-sub">Olá${o.nome ? `, ${esc(o.nome.split(' ')[0])}` : ''}. Escolha uma senha para entrar no app e agendar a Quadra.</p>
+<form class="entrar-form" method="post" action="${esc(o.acao)}" novalidate>
+${o.erro ? `<p class="erro-geral" role="alert">${esc(o.erro)}</p>` : ''}
+<div class="campo"><label for="cv-senha">Senha</label><input id="cv-senha" name="senha" type="password" autocomplete="new-password"><span class="ajuda">Pelo menos 10 caracteres.</span></div>
+<div class="campo"><label for="cv-confirma">Repita a senha</label><input id="cv-confirma" name="confirmacao" type="password" autocomplete="new-password"></div>
+<button class="btn btn-primario btn-grande btn-bloco" type="submit">Criar senha e entrar</button>
+</form></main></div>`);
+}
+
+export function telaConviteInvalido(mensagem: string): string {
+  return pagina('Convite', `<div class="cel cel-acesso"><main class="cel-conteudo">
+<h1 class="cel-acesso-titulo">Convite indisponível</h1><p class="cel-acesso-sub">${esc(mensagem)}</p><p><a href="/entrar">Ir para a entrada</a></p></main></div>`);
 }
 
 const TRECHO_DO_PEDIDO = (i: Date, f: Date) => `${diaCurto(localDe(i).dia)} · ${hhmm(localDe(i).minutos)}–${hhmm(localDe(f).minutos)}`;

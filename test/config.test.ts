@@ -30,3 +30,9 @@ test('valor inválido derruba a subida com uma mensagem clara', () => {
   assert.throws(() => carregarConfig({ QUADRA_JANELA_DIAS: 'muitos' }), /QUADRA_JANELA_DIAS/);
   assert.throws(() => carregarConfig({ QUADRA_ABRE: '22:00', QUADRA_FECHA: '08:00' }), /antes de/);
 });
+
+test('o nome do Condomínio vem do ambiente, com um padrão', () => {
+  assert.equal(carregarConfig({}).condominio, 'Condomínio');
+  assert.equal(carregarConfig({ QUADRA_CONDOMINIO: '  Jardim das Palmeiras ' }).condominio, 'Jardim das Palmeiras');
+  assert.equal(carregarConfig({ QUADRA_CONDOMINIO: '   ' }).condominio, 'Condomínio');
+});

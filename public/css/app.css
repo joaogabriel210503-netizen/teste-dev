@@ -212,3 +212,5 @@ a.mo-oc { color: inherit; }
 .mo-aviso-corpo small { color: var(--ink-3); }
 .mo-aviso-acoes { display: flex; flex-wrap: wrap; gap: 8px; }
 .mo-aviso-acoes form { margin: 0; }
+.ap-nota { font-size: 14px; color: var(--ink-3); }
+.cel-lista-dir .selo { white-space: nowrap; }

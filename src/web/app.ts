@@ -8,14 +8,16 @@ import type { Config } from '../config.ts';
 import { agendamentoDoApartamento, agendar, cancelar, listarAgendamentos, ocupacoesVisiveis } from '../agendamentos.ts';
 import { abrirAviso, avisosDoMorador, lerTodos, naoLidos, pedidoParaPortaria } from '../avisos.ts';
 import { linkDaPortaria, telefoneDaPortaria } from '../dominio/avisos.ts';
+import { aceitarConvite, cadastrarMorador, CONVITE_INVALIDO, enviarConvite, listarPessoas, pessoaDoConvite, reenviarConvite } from '../convites.ts';
+import type { EnviarEmail } from '../email.ts';
 import { aprovar, pedidoParaDecidir, pedidosPendentes, recusar, registroDeDecisoes } from '../aprovacao.ts';
 import { diaValido, hhmm, localDe, minutosDe } from '../dominio/tempo.ts';
 import { buscarPorEmail, papelInicial, type Pessoa } from '../pessoas.ts';
-import { conferirSenha, HASH_FALSO } from '../senha.ts';
+import { conferirSenha, HASH_FALSO, SEM_SENHA } from '../senha.ts';
 import { criarSessao, DURACAO_SESSAO_MS, encerrarSessao, pessoaDaSessao } from '../sessoes.ts';
-import { abasDoAprovador, abasDoMorador, telaAvisos, telaAgenda, telaAgendamento, telaAgendar, telaMeus, telaConta, telaEntrar, telaDecisoes, telaErro, telaPedido, telaPendentes } from './visoes.ts';
+import { abasDoAprovador, abasDoMorador, telaAvisos, telaConvite, telaConviteInvalido, telaMoradores, telaAgenda, telaAgendamento, telaAgendar, telaMeus, telaConta, telaEntrar, telaDecisoes, telaErro, telaPedido, telaPendentes } from './visoes.ts';
 
-export type Opcoes = { db: Banco; config: Config; agora: () => Date; cookieSeguro: boolean };
+export type Opcoes = { db: Banco; config: Config; agora: () => Date; cookieSeguro: boolean; enviarEmail: EnviarEmail; urlBase: string };
 
 const PUBLICO = fileURLToPath(new URL('../../public', import.meta.url));
 const TIPOS: Record<string, string> = {
@@ -117,7 +119,7 @@ export function criarApp(op: Opcoes): RequestListener {
         const email = corpo.get('email') ?? '';
         const senha = corpo.get('senha') ?? '';
         const achada = buscarPorEmail(db, email);
-        const confere = conferirSenha(senha, achada ? achada.senhaHash : HASH_FALSO);
+        const confere = conferirSenha(senha, achada && achada.senhaHash !== SEM_SENHA ? achada.senhaHash : HASH_FALSO);
         if (!achada || !confere) {
           return responder(res, 200, telaEntrar({ email, erro: 'E-mail ou senha incorretos. Só Moradores cadastrados por um Aprovador entram no app.' }));
         }
@@ -133,6 +135,25 @@ export function criarApp(op: Opcoes): RequestListener {
       const token = lerCookie(req, 'sid');
       if (token) encerrarSessao(db, token);
       return redirecionar(res, '/entrar', { 'set-cookie': cookieDeSessao('', 0) });
+    }
+
+    // O link do convite é público: quem o tem ainda não tem senha nem sessão.
+    const convite = /^\/convite\/([^/]+)$/.exec(caminho);
+    if (convite) {
+      const token = identificador(convite[1] as string);
+      if (metodo === 'GET') {
+        const quem = pessoaDoConvite(db, token, op.agora());
+        return quem ? responder(res, 200, telaConvite({ nome: quem.nome, acao: `/convite/${encodeURIComponent(token)}` })) : responder(res, 410, telaConviteInvalido(CONVITE_INVALIDO));
+      }
+      if (metodo === 'POST') {
+        const corpo = await lerCorpo(req);
+        if (!corpo) return responder(res, 413, telaErro(413, 'Pedido grande demais.'));
+        const r = aceitarConvite(db, token, corpo.get('senha') ?? '', corpo.get('confirmacao') ?? '', op.agora());
+        if (r.ok) return redirecionar(res, inicioDe(r.pessoa), { 'set-cookie': cookieDeSessao(criarSessao(db, r.pessoa.id, op.agora()), DURACAO_SESSAO_MS / 1000) });
+        if (r.status === 410) return responder(res, 410, telaConviteInvalido(r.mensagem));
+        const quem = pessoaDoConvite(db, token, op.agora());
+        return responder(res, 422, telaConvite({ nome: quem?.nome ?? '', acao: `/convite/${encodeURIComponent(token)}`, erro: r.mensagem }));
+      }
     }
 
     // Daqui para baixo, só com sessão.
@@ -241,6 +262,40 @@ export function criarApp(op: Opcoes): RequestListener {
     if (caminho === '/aprovador/decisoes' && metodo === 'GET') {
       if (papel !== 'aprovador') return redirecionar(res, inicioDe(pessoa));
       return responder(res, 200, telaDecisoes({ registros: registroDeDecisoes(db), pendentes: pedidosPendentes(db).length }));
+    }
+
+    if (caminho === '/aprovador/moradores' && metodo === 'GET') {
+      if (papel !== 'aprovador') return redirecionar(res, inicioDe(pessoa));
+      const pessoas = listarPessoas(db, op.agora());
+      const escolhida = pessoas.find((p) => p.id === url.searchParams.get('pessoa'));
+      const parametro = url.searchParams.get('feito');
+      return responder(res, 200, telaMoradores({
+        pessoas, pendentes: pedidosPendentes(db).length,
+        feito: ['cadastrado', 'reenviado', 'sem-email', 'falha-reenvio'].includes(parametro ?? '') ? (parametro as 'cadastrado' | 'reenviado' | 'sem-email' | 'falha-reenvio') : undefined,
+        folha: url.searchParams.get('cadastrar') === '1' ? { tipo: 'cadastro', rascunho: { nome: '', email: '', apartamento: '' } } : escolhida ? { tipo: 'pessoa', pessoa: escolhida } : undefined
+      }));
+    }
+
+    if (caminho === '/aprovador/moradores' && metodo === 'POST') {
+      const corpo = await lerCorpo(req);
+      if (!corpo) return responder(res, 413, telaErro(413, 'Pedido grande demais.'));
+      // Só nome, e-mail e Apartamento vêm do formulário. Papel, senha e estado do convite são do servidor.
+      const dados = { nome: corpo.get('nome') ?? '', email: corpo.get('email') ?? '', apartamento: corpo.get('apartamento') ?? '' };
+      const r = cadastrarMorador(db, pessoa, papel, dados, op.agora());
+      if (!r.ok) {
+        if (r.status === 403) return responder(res, 403, telaErro(403, r.mensagem));
+        return responder(res, 422, telaMoradores({ pessoas: listarPessoas(db, op.agora()), pendentes: pedidosPendentes(db).length, folha: { tipo: 'cadastro', rascunho: dados, erro: r.mensagem } }));
+      }
+      const saiu = await enviarConvite(op.enviarEmail, { pessoa: r.pessoa, convite: r.convite, convidadoPor: pessoa.nome, cfg: config, urlBase: op.urlBase });
+      return redirecionar(res, `/aprovador/moradores?feito=${saiu ? 'cadastrado' : 'sem-email'}`);
+    }
+
+    const reenvio = /^\/aprovador\/moradores\/([^/]+)\/convite$/.exec(caminho);
+    if (reenvio && metodo === 'POST') {
+      const r = reenviarConvite(db, pessoa, papel, identificador(reenvio[1] as string), op.agora());
+      if (!r.ok) return responder(res, r.status, telaErro(r.status, r.mensagem));
+      const saiu = await enviarConvite(op.enviarEmail, { pessoa: r.pessoa, convite: r.convite, convidadoPor: pessoa.nome, cfg: config, urlBase: op.urlBase });
+      return redirecionar(res, `/aprovador/moradores?feito=${saiu ? 'reenviado' : 'falha-reenvio'}`);
     }
 
     const pedido = /^\/aprovador\/pedidos\/([^/]+)$/.exec(caminho);

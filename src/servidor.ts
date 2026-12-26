@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { abrirBanco } from './banco.ts';
 import { carregarConfig } from './config.ts';
+import { emailNaoConfigurado, emailPorResend } from './email.ts';
 import { rodarRotinas } from './rotinas.ts';
 import { criarApp } from './web/app.ts';
 
@@ -11,7 +12,14 @@ const host = process.env.HOST ?? '127.0.0.1';
 // Seguro por padrão (atrás de HTTPS). Para testar em http local: QUADRA_COOKIE_SEGURO=0.
 const cookieSeguro = process.env.QUADRA_COOKIE_SEGURO !== "0";
 
-http.createServer(criarApp({ db, config, agora: () => new Date(), cookieSeguro })).listen(porta, host, () => {
+// O convite sai por e-mail pelo Resend (ver docs/adr/0002). Sem RESEND_API_KEY e QUADRA_EMAIL_DE, o envio falha de forma clara.
+const enviarEmail = process.env.RESEND_API_KEY && process.env.QUADRA_EMAIL_DE
+  ? emailPorResend({ chave: process.env.RESEND_API_KEY, de: process.env.QUADRA_EMAIL_DE })
+  : emailNaoConfigurado;
+// O endereço público do app, para o link do convite: sem barra no fim.
+const urlBase = (process.env.QUADRA_URL_BASE ?? `http://${host}:${porta}`).replace(/\/+$/, '');
+
+http.createServer(criarApp({ db, config, agora: () => new Date(), cookieSeguro, enviarEmail, urlBase })).listen(porta, host, () => {
   console.log(`Jogo Marcado em http://${host}:${porta}`);
 });
 
