@@ -304,11 +304,14 @@ const AVISO_DA_LISTA = {
   'papel-tirado': ['alerta-ok', 'Papel de Aprovador retirado.']
 } as const;
 
+export type FeitoDeMoradores = keyof typeof AVISO_DA_LISTA;
+export const ehFeitoDeMoradores = (v: string | null): v is FeitoDeMoradores => v !== null && Object.hasOwn(AVISO_DA_LISTA, v);
+
 export type FolhaDeMoradores =
   | { tipo: 'cadastro'; rascunho: { nome: string; email: string; apartamento: string }; erro?: string }
   | { tipo: 'pessoa'; pessoa: PessoaDaLista; erro?: string };
 
-export function telaMoradores(o: { pessoas: PessoaDaLista[]; pendentes: number; euId?: string; feito?: keyof typeof AVISO_DA_LISTA; folha?: FolhaDeMoradores }): string {
+export function telaMoradores(o: { pessoas: PessoaDaLista[]; pendentes: number; euId?: string; feito?: FeitoDeMoradores; folha?: FolhaDeMoradores }): string {
   const linha = (p: PessoaDaLista) => {
     const situacao = p.entrou ? 'Já entrou no app' : '';
     const texto = [p.aprovador ? 'Aprovador' : '', p.apartamento ? `Apto ${p.apartamento}` : '', situacao].filter(Boolean).join(' · ');

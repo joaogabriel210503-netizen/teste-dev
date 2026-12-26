@@ -16,7 +16,7 @@ import { diaValido, hhmm, localDe, minutosDe } from '../dominio/tempo.ts';
 import { buscarPorEmail, papelInicial, type Pessoa } from '../pessoas.ts';
 import { conferirSenha, HASH_FALSO, SEM_SENHA } from '../senha.ts';
 import { criarSessao, DURACAO_SESSAO_MS, encerrarSessao, pessoaDaSessao } from '../sessoes.ts';
-import { abasDoAprovador, abasDoMorador, telaAvisos, telaConvite, telaConviteInvalido, telaMoradores, telaAgenda, telaAgendamento, telaAgendar, telaMeus, telaConta, telaEntrar, telaDecisoes, telaErro, telaPedido, telaPendentes } from './visoes.ts';
+import { abasDoAprovador, abasDoMorador, telaAvisos, ehFeitoDeMoradores, telaConvite, telaConviteInvalido, telaMoradores, telaAgenda, telaAgendamento, telaAgendar, telaMeus, telaConta, telaEntrar, telaDecisoes, telaErro, telaPedido, telaPendentes } from './visoes.ts';
 
 export type Opcoes = { db: Banco; config: Config; agora: () => Date; cookieSeguro: boolean; enviarEmail: EnviarEmail; urlBase: string };
 
@@ -271,15 +271,15 @@ export function criarApp(op: Opcoes): RequestListener {
       return responder(res, 200, telaDecisoes({ registros: registroDeDecisoes(db), pendentes: pedidosPendentes(db).length }));
     }
 
+    const moradores = (extra: { feito?: Parameters<typeof telaMoradores>[0]['feito']; folha?: Parameters<typeof telaMoradores>[0]['folha'] }) =>
+      telaMoradores({ pessoas: listarPessoas(db, op.agora()), pendentes: pedidosPendentes(db).length, euId: pessoa.id, ...extra });
+
     if (caminho === '/aprovador/moradores' && metodo === 'GET') {
       if (papel !== 'aprovador') return redirecionar(res, inicioDe(pessoa));
-      const pessoas = listarPessoas(db, op.agora());
-      const escolhida = pessoas.find((p) => p.id === url.searchParams.get('pessoa'));
+      const escolhida = listarPessoas(db, op.agora()).find((p) => p.id === url.searchParams.get('pessoa'));
       const parametro = url.searchParams.get('feito');
-      return responder(res, 200, telaMoradores({
-        pessoas, pendentes: pedidosPendentes(db).length,
-        feito: ['cadastrado', 'reenviado', 'sem-email', 'falha-reenvio', 'papel-dado', 'papel-tirado'].includes(parametro ?? '') ? (parametro as 'cadastrado' | 'reenviado' | 'sem-email' | 'falha-reenvio' | 'papel-dado' | 'papel-tirado') : undefined,
-        euId: pessoa.id,
+      return responder(res, 200, moradores({
+        feito: ehFeitoDeMoradores(parametro) ? parametro : undefined,
         folha: url.searchParams.get('cadastrar') === '1' ? { tipo: 'cadastro', rascunho: { nome: '', email: '', apartamento: '' } } : escolhida ? { tipo: 'pessoa', pessoa: escolhida } : undefined
       }));
     }
@@ -292,7 +292,7 @@ export function criarApp(op: Opcoes): RequestListener {
       const r = cadastrarMorador(db, pessoa, papel, dados, op.agora());
       if (!r.ok) {
         if (r.status === 403) return responder(res, 403, telaErro(403, r.mensagem));
-        return responder(res, 422, telaMoradores({ pessoas: listarPessoas(db, op.agora()), pendentes: pedidosPendentes(db).length, euId: pessoa.id, folha: { tipo: 'cadastro', rascunho: dados, erro: r.mensagem } }));
+        return responder(res, 422, moradores({ folha: { tipo: 'cadastro', rascunho: dados, erro: r.mensagem } }));
       }
       const saiu = await enviarConvite(op.enviarEmail, { pessoa: r.pessoa, convite: r.convite, convidadoPor: pessoa.nome, cfg: config, urlBase: op.urlBase });
       return redirecionar(res, `/aprovador/moradores?feito=${saiu ? 'cadastrado' : 'sem-email'}`);
@@ -305,7 +305,7 @@ export function criarApp(op: Opcoes): RequestListener {
       if (r.ok) return redirecionar(res, `/aprovador/moradores?feito=${mudancaDePapel[2] === 'dar' ? 'papel-dado' : 'papel-tirado'}`);
       const alvo = r.status === 422 ? listarPessoas(db, op.agora()).find((p) => p.id === alvoId) : undefined;
       if (!alvo) return responder(res, r.status, telaErro(r.status, r.mensagem));
-      return responder(res, 422, telaMoradores({ pessoas: listarPessoas(db, op.agora()), pendentes: pedidosPendentes(db).length, euId: pessoa.id, folha: { tipo: 'pessoa', pessoa: alvo, erro: r.mensagem } }));
+      return responder(res, 422, moradores({ folha: { tipo: 'pessoa', pessoa: alvo, erro: r.mensagem } }));
     }
 
     const reenvio = /^\/aprovador\/moradores\/([^/]+)\/convite$/.exec(caminho);
