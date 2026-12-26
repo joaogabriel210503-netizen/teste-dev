@@ -8,7 +8,7 @@ App fictício para reservar horários de espaços compartilhados de um condomín
 O conjunto residencial dono dos espaços que podem ser reservados. O app atende um condomínio só.
 
 **Morador**:
-Pessoa que vive no Condomínio e tem login próprio no app. Só o Morador faz Agendamentos, e cada Agendamento tem um Morador responsável. Quem cadastra o Morador, informando o Apartamento, é um Aprovador.
+Pessoa que vive no Condomínio e tem login próprio no app. Só quem age no papel de Morador faz Agendamentos, e cada Agendamento tem um Morador responsável. Quem cadastra o Morador, informando o Apartamento, é um Aprovador, e o Morador recebe um Convite por e-mail para criar a senha.
 _Evitar_: Usuário, visitante, convidado
 
 **Quadra**:
@@ -33,8 +33,12 @@ A duração máxima de um Agendamento que se confirma sem Aprovação. Acima dis
 A decisão de um Aprovador sobre um Agendamento acima do Limite de três horas. Ou aprova, ou recusa com uma observação escrita.
 
 **Aprovador**:
-Quem decide uma Aprovação: o fiscal (administrativo), o síndico, o subsíndico ou outro papel da administração do Condomínio. A portaria não decide. Fiscal e administrativo são a mesma função. Todo Aprovador tem o mesmo poder, e um Aprovador pode dar ou tirar o papel de outra pessoa.
+Quem decide uma Aprovação: o fiscal (administrativo), o síndico, o subsíndico ou outro papel da administração do Condomínio. A portaria não decide. Fiscal e administrativo são a mesma função. Todo Aprovador tem o mesmo poder, e um Aprovador pode dar ou tirar o papel de outra pessoa, mas não o próprio. Um Aprovador que também mora no Condomínio (tem Apartamento) troca de papel pelo seletor no topo do app e agenda como Morador. Se decidir o próprio pedido, a Aprovação é marcada como autoaprovação na auditoria.
 _Evitar_: Gestor, moderador
+
+**Convite**:
+E-mail enviado ao Morador recém-cadastrado, com um link para criar a própria senha. O link vale 7 dias, e o Aprovador reenvia quando vence. É o único e-mail que o app envia.
+_Evitar_: Senha temporária
 
 **Agendamento pendente**:
 Agendamento acima do Limite de três horas que aguarda Aprovação. Ocupa os Blocos desde o pedido; se a Aprovação for negada, os Blocos voltam a ficar livres.
