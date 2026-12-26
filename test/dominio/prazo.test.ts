@@ -47,6 +47,12 @@ describe('Prazo de Aprovação: 24h antes, ajustado ao Expediente', () => {
     assert.match(r.motivo, /^domingo, sem Expediente; o próximo Expediente já passaria do início, então vale o último antes dele$/);
   });
 
+  test('domingo sem Expediente, com o próximo Expediente cabendo antes do evento: vale o fim dele', () => {
+    // evento em segunda 18:00 (hipotético): 24h antes é domingo 18:00; segunda tem Expediente e fecha antes do evento.
+    const r = ajustado('2027-01-04T18:00');
+    assert.deepEqual(r, { prazo: em('2027-01-04T16:30').toISOString(), ajustado: true, motivo: 'domingo, sem Expediente' });
+  });
+
   test('o prazo nunca passa do início: segunda 08:00 vira sábado 11:00, e não segunda 16:30', () => {
     assert.equal(ajustado('2027-01-04T08:00').prazo, em('2027-01-02T11:00').toISOString());
   });
