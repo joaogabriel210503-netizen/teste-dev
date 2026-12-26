@@ -6,12 +6,12 @@ import { fileURLToPath } from 'node:url';
 import type { Banco } from '../banco.ts';
 import type { Config } from '../config.ts';
 import { agendamentoDoApartamento, agendar, cancelar, listarAgendamentos, ocupacoesVisiveis } from '../agendamentos.ts';
-import { aprovar, pedidoParaDecidir, pedidosPendentes, recusar } from '../aprovacao.ts';
+import { aprovar, pedidoParaDecidir, pedidosPendentes, recusar, registroDeDecisoes } from '../aprovacao.ts';
 import { diaValido, hhmm, localDe, minutosDe } from '../dominio/tempo.ts';
 import { buscarPorEmail, papelInicial, type Pessoa } from '../pessoas.ts';
 import { conferirSenha, HASH_FALSO } from '../senha.ts';
 import { criarSessao, DURACAO_SESSAO_MS, encerrarSessao, pessoaDaSessao } from '../sessoes.ts';
-import { abasDoAprovador, abasDoMorador, telaAgenda, telaAgendamento, telaAgendar, telaMeus, telaConta, telaEntrar, telaErro, telaPedido, telaPendentes } from './visoes.ts';
+import { abasDoAprovador, abasDoMorador, telaAgenda, telaAgendamento, telaAgendar, telaMeus, telaConta, telaEntrar, telaDecisoes, telaErro, telaPedido, telaPendentes } from './visoes.ts';
 
 export type Opcoes = { db: Banco; config: Config; agora: () => Date; cookieSeguro: boolean };
 
@@ -208,6 +208,11 @@ export function criarApp(op: Opcoes): RequestListener {
       if (papel !== 'aprovador') return redirecionar(res, inicioDe(pessoa));
       const fila = pedidosPendentes(db);
       return responder(res, 200, telaPendentes({ fila, agora: op.agora() }));
+    }
+
+    if (caminho === '/aprovador/decisoes' && metodo === 'GET') {
+      if (papel !== 'aprovador') return redirecionar(res, inicioDe(pessoa));
+      return responder(res, 200, telaDecisoes({ registros: registroDeDecisoes(db), pendentes: pedidosPendentes(db).length }));
     }
 
     const pedido = /^\/aprovador\/pedidos\/([^/]+)$/.exec(caminho);

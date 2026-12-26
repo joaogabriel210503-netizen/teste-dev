@@ -2,7 +2,7 @@
 import type { Config } from '../config.ts';
 import type { Pessoa } from '../pessoas.ts';
 import type { DetalheDeAgendamento, ItemDeLista, OcupacaoVisivel } from '../agendamentos.ts';
-import type { PedidoNaFila } from '../aprovacao.ts';
+import type { PedidoNaFila, RegistroDeDecisao } from '../aprovacao.ts';
 import { blocosDoDia, diasDaJanela, ehProximo, ocupa, podeCancelar, prazoDeAprovacao, rotuloDoEstado } from '../dominio/agenda.ts';
 import { dataHoraCurta, diaCurto, diaExtenso, diaMes, diaValido, duracaoTexto, faltaTexto, hhmm, horaCurta, instanteDe, localDe, minutosDe } from '../dominio/tempo.ts';
 import { esc, icone, plural } from './html.ts';
@@ -250,8 +250,11 @@ export function telaAgendamento(a: DetalheDeAgendamento, o: OpcoesDoDetalhe): st
   }));
 }
 
-export function abasDoAprovador(ativo: 'pendentes' | null, pendentes: number): Aba[] {
-  return [{ rotulo: 'Pendentes', icone: 'relogio', href: '/aprovador/pendentes', ativo: ativo === 'pendentes', contagem: pendentes }];
+export function abasDoAprovador(ativo: 'pendentes' | 'decisoes' | null, pendentes: number): Aba[] {
+  return [
+    { rotulo: 'Pendentes', icone: 'relogio', href: '/aprovador/pendentes', ativo: ativo === 'pendentes', contagem: pendentes },
+    { rotulo: 'Decisões', icone: 'tarefas', href: '/aprovador/decisoes', ativo: ativo === 'decisoes' }
+  ];
 }
 
 const TRECHO_DO_PEDIDO = (i: Date, f: Date) => `${diaCurto(localDe(i).dia)} · ${hhmm(localDe(i).minutos)}–${hhmm(localDe(f).minutos)}`;
@@ -270,6 +273,26 @@ export function telaPendentes(o: { fila: PedidoNaFila[]; agora: Date }): string 
     subtitulo: o.fila.length ? `${plural(o.fila.length, 'pedido espera', 'pedidos esperam')} decisão, ordenados pelo prazo` : 'Nada esperando decisão',
     conteudo: o.fila.length ? `<div class="ap-lista">${cartoes}</div>` : vazio,
     abas: abasDoAprovador('pendentes', o.fila.length)
+  }));
+}
+
+const VERBO_DO_REGISTRO = { aprovacao: 'aprovou', recusa: 'recusou', cancelamento: 'cancelou' } as const;
+const SELO_DO_REGISTRO = { aprovacao: ['verde', 'Aprovado'], recusa: ['perigo', 'Recusado'], cancelamento: ['cinza', 'Cancelado'] } as const;
+
+export function telaDecisoes(o: { registros: RegistroDeDecisao[]; pendentes: number }): string {
+  const itens = o.registros.map((r) => {
+    const [tom, rotulo] = SELO_DO_REGISTRO[r.tipo];
+    const conteudo = `<header><span class="selo selo-${tom}">${rotulo}</span>${r.autoaprovacao ? '<span class="selo selo-alerta">Autoaprovação</span>' : ''}<small>${dataHoraCurta(r.em)}</small></header>
+<p><strong>${esc(r.porNome)}</strong> ${VERBO_DO_REGISTRO[r.tipo]} ${esc(TRECHO_DO_PEDIDO(r.inicio, r.fim))} · ${esc(r.moradorNome.split(' ')[0])}, Apto ${esc(r.apartamento)}</p>${r.observacao ? `<blockquote class="mo-citacao">${esc(r.observacao)}</blockquote>` : ''}`;
+    return r.tipo === 'cancelamento'
+      ? `<article class="ap-registro">${conteudo}</article>`
+      : `<a class="ap-registro" href="/aprovador/pedidos/${esc(r.agendamentoId)}">${conteudo}</a>`;
+  }).join('');
+  const vazio = '<section class="cartao mo-card"><h3>Nenhuma decisão ainda</h3><p>Aprovações, recusas e Cancelamentos ficam registrados aqui.</p></section>';
+  return pagina('Decisões', appCelular({
+    titulo: 'Decisões', subtitulo: 'Quem decidiu ou cancelou, quando e com qual observação.',
+    conteudo: itens ? `<div class="ap-registros">${itens}</div>` : vazio,
+    abas: abasDoAprovador('decisoes', o.pendentes)
   }));
 }
 

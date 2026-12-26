@@ -23,6 +23,24 @@ export function pedidoParaDecidir(db: Banco, id: string): DetalheDeAgendamento |
   return a && a.justificativa !== null ? a : null;
 }
 
+export type RegistroDeDecisao = {
+  tipo: 'aprovacao' | 'recusa' | 'cancelamento'; agendamentoId: string; em: Date; observacao: string; autoaprovacao: boolean;
+  porNome: string; inicio: Date; fim: Date; moradorNome: string; apartamento: string;
+};
+
+/** O rastro de quem aprovou, recusou e cancelou, do mais recente para o mais antigo. */
+export function registroDeDecisoes(db: Banco): RegistroDeDecisao[] {
+  const linhas = db.prepare(`SELECT u.tipo, u.agendamento_id, u.em, u.observacao, u.autoaprovacao, por.nome AS por_nome,
+      a.inicio, a.fim, a.apartamento, mor.nome AS morador_nome
+    FROM auditoria u JOIN agendamentos a ON a.id = u.agendamento_id JOIN pessoas por ON por.id = u.pessoa_id JOIN pessoas mor ON mor.id = a.morador_id
+    ORDER BY u.em DESC, u.rowid DESC`).all() as
+    { tipo: RegistroDeDecisao['tipo']; agendamento_id: string; em: number; observacao: string; autoaprovacao: number; por_nome: string; inicio: number; fim: number; apartamento: string; morador_nome: string }[];
+  return linhas.map((l) => ({
+    tipo: l.tipo, agendamentoId: l.agendamento_id, em: new Date(l.em), observacao: l.observacao, autoaprovacao: l.autoaprovacao === 1,
+    porNome: l.por_nome, inicio: new Date(l.inicio), fim: new Date(l.fim), moradorNome: l.morador_nome, apartamento: l.apartamento
+  }));
+}
+
 export type ErroDaDecisao = 'sem-permissao' | 'nao-encontrado' | 'ja-decidido' | 'prazo-vencido' | 'sem-observacao';
 
 export type ResultadoDaDecisao =
