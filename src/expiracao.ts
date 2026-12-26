@@ -1,7 +1,6 @@
 // A expiração dos pedidos sem decisão: o pedido pendente cujo Prazo de Aprovação venceu é tratado como negado.
 import { randomUUID } from 'node:crypto';
 import type { Banco } from './banco.ts';
-import { prazoVenceu } from './dominio/agenda.ts';
 import { dataHoraCurta } from './dominio/tempo.ts';
 
 /**
@@ -16,8 +15,6 @@ export function expirarPedidos(db: Banco, agora: Date): number {
       .all(agora.getTime()) as { id: string; morador_id: string; inicio: number; prazo: number }[];
     let expirados = 0;
     for (const c of candidatos) {
-      const prazo = new Date(c.prazo);
-      if (!prazoVenceu(prazo, agora)) continue;
       const mudou = db.prepare("UPDATE agendamentos SET estado = 'expirado' WHERE id = ? AND estado = 'pendente'").run(c.id);
       if (mudou.changes !== 1) continue;
       // O aviso leva a hora em que o prazo venceu, não a hora em que a rotina rodou.
