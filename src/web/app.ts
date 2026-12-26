@@ -1,0 +1,158 @@
+// Servidor HTTP: rotas, sessão e permissões. Toda regra é checada aqui, nunca só na tela.
+import type { IncomingMessage, ServerResponse, RequestListener } from 'node:http';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { extname, join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { Banco } from '../banco.ts';
+import type { Config } from '../config.ts';
+import { diaValido } from '../dominio/tempo.ts';
+import { buscarPorEmail, papelInicial, type Pessoa } from '../pessoas.ts';
+import { conferirSenha, HASH_FALSO } from '../senha.ts';
+import { criarSessao, DURACAO_SESSAO_MS, encerrarSessao, pessoaDaSessao } from '../sessoes.ts';
+import { abasDoMorador, telaAgenda, telaConta, telaEntrar, telaErro, telaPendentes } from './visoes.ts';
+
+export type Opcoes = { db: Banco; config: Config; agora: () => Date; cookieSeguro: boolean };
+
+const PUBLICO = fileURLToPath(new URL('../../public', import.meta.url));
+const TIPOS: Record<string, string> = {
+  '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.png': 'image/png'
+};
+const MAX_CORPO = 16 * 1024;
+
+// Arquivos estáticos carregados na subida: só o que está nesta tabela é servido, então não há caminho a atravessar.
+const estaticos = new Map<string, { tipo: string; dados: Buffer }>();
+(function carregar(pasta: string) {
+  for (const nome of readdirSync(pasta)) {
+    const caminho = join(pasta, nome);
+    if (statSync(caminho).isDirectory()) { carregar(caminho); continue; }
+    estaticos.set('/' + relative(PUBLICO, caminho).split('\\').join('/'), { tipo: TIPOS[extname(nome)] ?? 'application/octet-stream', dados: readFileSync(caminho) });
+  }
+})(PUBLICO);
+
+const CABECALHOS_SEGURANCA = {
+  'content-security-policy': "default-src 'self'; img-src 'self' data:; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'same-origin',
+  'cache-control': 'no-store'
+};
+
+function responder(res: ServerResponse, status: number, corpo: string | Buffer, tipo = 'text/html; charset=utf-8', extra: Record<string, string | string[]> = {}) {
+  res.writeHead(status, { 'content-type': tipo, ...CABECALHOS_SEGURANCA, ...extra });
+  res.end(corpo);
+}
+
+const redirecionar = (res: ServerResponse, para: string, extra: Record<string, string | string[]> = {}) =>
+  responder(res, 303, '', 'text/plain', { location: para, ...extra });
+
+function lerCookie(req: IncomingMessage, nome: string): string | null {
+  for (const parte of (req.headers.cookie ?? '').split(';')) {
+    const [k, ...v] = parte.trim().split('=');
+    if (k === nome) return v.join('=');
+  }
+  return null;
+}
+
+async function lerCorpo(req: IncomingMessage): Promise<URLSearchParams | null> {
+  let total = 0;
+  const partes: Buffer[] = [];
+  for await (const parte of req) {
+    total += (parte as Buffer).length;
+    if (total > MAX_CORPO) return null;
+    partes.push(parte as Buffer);
+  }
+  return new URLSearchParams(Buffer.concat(partes).toString('utf8'));
+}
+
+/** Só aceita POST feito pelas páginas do próprio app: a origem precisa ser o mesmo host. */
+function origemConfere(req: IncomingMessage): boolean {
+  const origem = req.headers.origin;
+  if (!origem) return false;
+  try { return new URL(origem).host === req.headers.host; } catch { return false; }
+}
+
+export function criarApp(op: Opcoes): RequestListener {
+  const { db, config } = op;
+
+  function cookieDeSessao(token: string, maxAge: number) {
+    return `sid=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${op.cookieSeguro ? '; Secure' : ''}`;
+  }
+
+  function quemEsta(req: IncomingMessage): Pessoa | null {
+    const token = lerCookie(req, 'sid');
+    return token ? pessoaDaSessao(db, token, op.agora()) : null;
+  }
+
+  const inicioDe = (p: Pessoa) => (papelInicial(p) === 'aprovador' ? '/aprovador/pendentes' : '/morador/agenda');
+
+  async function tratar(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    const caminho = url.pathname;
+    const metodo = req.method ?? 'GET';
+
+    if (metodo === 'GET' || metodo === 'HEAD') {
+      const arquivo = estaticos.get(caminho);
+      if (arquivo) return responder(res, 200, arquivo.dados, arquivo.tipo, { 'cache-control': 'public, max-age=300' });
+    }
+
+    if (metodo === 'POST' && !origemConfere(req)) return responder(res, 403, telaErro(403, 'Pedido recusado: a origem não confere.'));
+
+    const pessoa = quemEsta(req);
+
+    if (caminho === '/' && metodo === 'GET') return redirecionar(res, pessoa ? inicioDe(pessoa) : '/entrar');
+
+    if (caminho === '/entrar') {
+      if (metodo === 'GET') return pessoa ? redirecionar(res, inicioDe(pessoa)) : responder(res, 200, telaEntrar());
+      if (metodo === 'POST') {
+        const corpo = await lerCorpo(req);
+        if (!corpo) return responder(res, 413, telaErro(413, 'Pedido grande demais.'));
+        const email = corpo.get('email') ?? '';
+        const senha = corpo.get('senha') ?? '';
+        const achada = buscarPorEmail(db, email);
+        const confere = conferirSenha(senha, achada ? achada.senhaHash : HASH_FALSO);
+        if (!achada || !confere) {
+          return responder(res, 200, telaEntrar({ email, erro: 'E-mail ou senha incorretos. Só Moradores cadastrados por um Aprovador entram no app.' }));
+        }
+        if (!papelInicial(achada)) {
+          return responder(res, 200, telaEntrar({ email, erro: 'Esta pessoa não tem acesso ao app no momento.' }));
+        }
+        const token = criarSessao(db, achada.id, op.agora());
+        return redirecionar(res, inicioDe(achada), { 'set-cookie': cookieDeSessao(token, DURACAO_SESSAO_MS / 1000) });
+      }
+    }
+
+    if (caminho === '/sair' && metodo === 'POST') {
+      const token = lerCookie(req, 'sid');
+      if (token) encerrarSessao(db, token);
+      return redirecionar(res, '/entrar', { 'set-cookie': cookieDeSessao('', 0) });
+    }
+
+    // Daqui para baixo, só com sessão.
+    if (!pessoa) return redirecionar(res, '/entrar');
+    const papel = papelInicial(pessoa);
+
+    if (caminho === '/conta' && metodo === 'GET') {
+      return responder(res, 200, telaConta(pessoa, papel === 'morador' ? abasDoMorador('agenda').map((a) => ({ ...a, ativo: false })) : []));
+    }
+
+    if (caminho === '/morador/agenda' && metodo === 'GET') {
+      if (papel !== 'morador') return redirecionar(res, inicioDe(pessoa));
+      const dia = url.searchParams.get('dia');
+      return responder(res, 200, telaAgenda({ diaEscolhido: dia && diaValido(dia) ? dia : null, agora: op.agora(), cfg: config }));
+    }
+
+    if (caminho === '/aprovador/pendentes' && metodo === 'GET') {
+      if (papel !== 'aprovador') return redirecionar(res, inicioDe(pessoa));
+      return responder(res, 200, telaPendentes());
+    }
+
+    return responder(res, 404, telaErro(404, 'Não encontramos esta página.'));
+  }
+
+  return (req, res) => {
+    tratar(req, res).catch((erro) => {
+      console.error(erro);
+      if (!res.headersSent) responder(res, 500, telaErro(500, 'Algo deu errado. Tente de novo.'));
+      else res.end();
+    });
+  };
+}

@@ -1,0 +1,69 @@
+// Tempo no fuso único do Condomínio (UTC-3, sem horário de verão).
+// Um "dia" é um texto AAAA-MM-DD no horário do Condomínio; "minutos" são minutos desde a meia-noite local.
+
+const DESLOCAMENTO_MS = 3 * 3600_000;
+
+const DIAS_CURTOS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+const DIAS_LONGOS = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
+const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+
+const dois = (n: number) => String(n).padStart(2, '0');
+
+export function localDe(instante: Date): { dia: string; minutos: number; diaDaSemana: number } {
+  const d = new Date(instante.getTime() - DESLOCAMENTO_MS);
+  return {
+    dia: `${d.getUTCFullYear()}-${dois(d.getUTCMonth() + 1)}-${dois(d.getUTCDate())}`,
+    minutos: d.getUTCHours() * 60 + d.getUTCMinutes(),
+    diaDaSemana: d.getUTCDay()
+  };
+}
+
+function partes(dia: string): [number, number, number] {
+  const [a, m, d] = dia.split('-').map(Number);
+  return [a ?? 0, m ?? 1, d ?? 1];
+}
+
+export function instanteDe(dia: string, minutos: number): Date {
+  const [a, m, d] = partes(dia);
+  return new Date(Date.UTC(a, m - 1, d, 0, minutos) + DESLOCAMENTO_MS);
+}
+
+export function somaDias(dia: string, n: number): string {
+  const [a, m, d] = partes(dia);
+  const t = new Date(Date.UTC(a, m - 1, d) + n * 86_400_000);
+  return `${t.getUTCFullYear()}-${dois(t.getUTCMonth() + 1)}-${dois(t.getUTCDate())}`;
+}
+
+export function diaValido(texto: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(texto)) return false;
+  return somaDias(texto, 0) === texto;
+}
+
+export function diaDaSemana(dia: string): number {
+  const [a, m, d] = partes(dia);
+  return new Date(Date.UTC(a, m - 1, d)).getUTCDay();
+}
+
+export function hhmm(minutos: number): string {
+  return `${dois(Math.floor(minutos / 60))}:${dois(minutos % 60)}`;
+}
+
+/** "08:00" vira "8h", "08:30" fica "08:30": como o app fala do Horário de funcionamento. */
+export function horaCurta(minutos: number): string {
+  return hhmm(minutos).replace(':00', 'h').replace(/^0/, '');
+}
+
+export function diaCurto(dia: string): string {
+  const [, m, d] = partes(dia);
+  return `${DIAS_CURTOS[diaDaSemana(dia)]} ${dois(d)}/${dois(m)}`;
+}
+
+export function diaExtenso(dia: string): string {
+  const [, m, d] = partes(dia);
+  return `${DIAS_LONGOS[diaDaSemana(dia)]}, ${d} de ${MESES[m - 1]}`;
+}
+
+export function diaMes(dia: string): string {
+  const [, m, d] = partes(dia);
+  return `${dois(d)}/${dois(m)}`;
+}

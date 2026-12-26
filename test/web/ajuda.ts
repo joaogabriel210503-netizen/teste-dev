@@ -1,0 +1,44 @@
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { configPadrao } from '../../src/config.ts';
+import { abrirBanco } from '../../src/banco.ts';
+import { criarPessoa } from '../../src/pessoas.ts';
+import { criarApp } from '../../src/web/app.ts';
+
+// Segunda-feira, 28/12/2026, 09:00 no fuso do Condomínio.
+export const AGORA = new Date('2026-12-28T09:00:00-03:00');
+export const SENHA = 'senha-de-teste-123';
+
+export async function iniciar() {
+  const db = abrirBanco(':memory:');
+  criarPessoa(db, { nome: 'Marina Duarte', email: 'marina@exemplo.com', apartamento: '304', aprovador: false, senha: SENHA });
+  criarPessoa(db, { nome: 'Helena Cardoso', email: 'helena@exemplo.com', apartamento: '601', aprovador: true, senha: SENHA });
+  criarPessoa(db, { nome: 'Wagner Teixeira', email: 'wagner@exemplo.com', apartamento: null, aprovador: true, senha: SENHA });
+  criarPessoa(db, { nome: 'Visitante', email: 'visitante@exemplo.com', apartamento: null, aprovador: false, senha: SENHA });
+  const relogio = { agora: AGORA };
+  const servidor = http.createServer(criarApp({ db, config: configPadrao, agora: () => relogio.agora, cookieSeguro: false }));
+  await new Promise<void>((ok) => servidor.listen(0, '127.0.0.1', ok));
+  const base = `http://127.0.0.1:${(servidor.address() as AddressInfo).port}`;
+
+  async function pedir(caminho: string, opcoes: { cookie?: string; corpo?: Record<string, string>; origem?: string | null } = {}) {
+    const headers: Record<string, string> = {};
+    if (opcoes.cookie) headers.cookie = opcoes.cookie;
+    let body: string | undefined;
+    if (opcoes.corpo) {
+      body = new URLSearchParams(opcoes.corpo).toString();
+      headers['content-type'] = 'application/x-www-form-urlencoded';
+      if (opcoes.origem !== null) headers.origin = opcoes.origem ?? base;
+    }
+    const res = await fetch(base + caminho, { method: opcoes.corpo ? 'POST' : 'GET', headers, body, redirect: 'manual' });
+    return { status: res.status, local: res.headers.get('location'), cookies: res.headers.getSetCookie(), texto: await res.text() };
+  }
+
+  /** Entra e devolve o cookie de sessão pronto para as próximas chamadas. */
+  async function entrar(email: string, senha = SENHA) {
+    const r = await pedir('/entrar', { corpo: { email, senha } });
+    const cookie = r.cookies.map((c) => c.split(';')[0]).join('; ');
+    return { ...r, cookie };
+  }
+
+  return { pedir, entrar, base, fechar: () => servidor.close(), db };
+}

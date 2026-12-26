@@ -1,0 +1,46 @@
+import { randomUUID } from 'node:crypto';
+import type { Banco } from './banco.ts';
+import { gerarHash } from './senha.ts';
+
+export type Pessoa = {
+  id: string;
+  nome: string;
+  email: string;
+  apartamento: string | null;
+  aprovador: boolean;
+};
+
+export type PessoaComSenha = Pessoa & { senhaHash: string };
+
+export const normalizarEmail = (email: string) => email.trim().toLowerCase();
+
+type Linha = { id: string; nome: string; email: string; apartamento: string | null; aprovador: number; senha_hash: string };
+
+function daLinha(l: Linha): PessoaComSenha {
+  return { id: l.id, nome: l.nome, email: l.email, apartamento: l.apartamento, aprovador: l.aprovador === 1, senhaHash: l.senha_hash };
+}
+
+export function criarPessoa(db: Banco, dados: { nome: string; email: string; apartamento: string | null; aprovador: boolean; senha: string }): Pessoa {
+  const id = randomUUID();
+  db.prepare('INSERT INTO pessoas (id, nome, email, apartamento, aprovador, senha_hash) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(id, dados.nome, normalizarEmail(dados.email), dados.apartamento, dados.aprovador ? 1 : 0, gerarHash(dados.senha));
+  return { id, nome: dados.nome, email: normalizarEmail(dados.email), apartamento: dados.apartamento, aprovador: dados.aprovador };
+}
+
+export function buscarPorEmail(db: Banco, email: string): PessoaComSenha | null {
+  const l = db.prepare('SELECT * FROM pessoas WHERE email = ?').get(normalizarEmail(email)) as Linha | undefined;
+  return l ? daLinha(l) : null;
+}
+
+export function buscarPorId(db: Banco, id: string): Pessoa | null {
+  const l = db.prepare('SELECT * FROM pessoas WHERE id = ?').get(id) as Linha | undefined;
+  if (!l) return null;
+  const { senhaHash: _, ...pessoa } = daLinha(l);
+  return pessoa;
+}
+
+/** Quem tem acesso ao app: Aprovador entra como Aprovador; quem só tem Apartamento entra como Morador. */
+export function papelInicial(p: Pessoa): 'aprovador' | 'morador' | null {
+  if (p.aprovador) return 'aprovador';
+  return p.apartamento ? 'morador' : null;
+}
