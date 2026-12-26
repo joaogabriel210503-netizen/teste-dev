@@ -123,6 +123,11 @@ describe('detalhe', () => {
     assert.ok(!r.texto.includes('Teodoro'));
   });
 
+  test('um endereço malformado recebe a mesma recusa, sem quebrar o servidor', async () => {
+    const r = await app.pedir('/morador/agendamentos/%E0%A4%A', { cookie: marina });
+    assert.equal(r.status, 403);
+  });
+
   test('o texto da Justificativa não vira HTML', async () => {
     const perigoso = semear(app.db, { email: 'marina@exemplo.com', inicio: '2027-01-10T09:00:00-03:00', fim: '2027-01-10T14:00:00-03:00', estado: 'pendente', justificativa: '<script>alert(1)</script>', prazo: '2027-01-09T16:30:00-03:00' });
     const { texto } = await app.pedir(`/morador/agendamentos/${perigoso}`, { cookie: marina });

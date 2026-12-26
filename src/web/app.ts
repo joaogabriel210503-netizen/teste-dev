@@ -71,6 +71,11 @@ function origemConfere(req: IncomingMessage): boolean {
   try { return new URL(origem).host === req.headers.host; } catch { return false; }
 }
 
+/** Um % malformado na URL não derruba nada: vira um identificador que não existe. */
+function identificador(bruto: string): string {
+  try { return decodeURIComponent(bruto); } catch { return ''; }
+}
+
 export function criarApp(op: Opcoes): RequestListener {
   const { db, config } = op;
 
@@ -153,7 +158,7 @@ export function criarApp(op: Opcoes): RequestListener {
     const detalhe = /^\/morador\/agendamentos\/([^/]+)$/.exec(caminho);
     if (detalhe && metodo === 'GET') {
       if (papel !== 'morador') return redirecionar(res, inicioDe(pessoa));
-      const a = agendamentoDoApartamento(db, decodeURIComponent(detalhe[1] as string), pessoa);
+      const a = agendamentoDoApartamento(db, identificador(detalhe[1] as string), pessoa);
       // Outro Apartamento e identificador inexistente recebem a mesma resposta.
       if (!a) return responder(res, 403, telaErro(403, 'Você não tem acesso a este Agendamento.'));
       return responder(res, 200, telaAgendamento(a, { agora: op.agora(), pessoaId: pessoa.id }));
