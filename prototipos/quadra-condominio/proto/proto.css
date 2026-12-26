@@ -1,0 +1,294 @@
+/*
+ * Kit to-prototype · estilos da barra do protótipo, do mapa e dos bastidores.
+ * NÃO EDITE ESTE ARQUIVO. O visual do produto fica em css/app.css.
+ * Tudo aqui usa o prefixo proto- para não vazar no visual do produto.
+ */
+
+.proto-barra, .proto-toasts, .proto-historias, .proto-pagina, .proto-404 {
+  --proto-escuro: #111827;
+  --proto-escuro-2: #1f2937;
+  --proto-claro: #f9fafb;
+  --proto-suave: #6b7280;
+  --proto-borda: #e5e7eb;
+  --proto-acento: #f59e0b;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  line-height: 1.4;
+  box-sizing: border-box;
+}
+.proto-barra *, .proto-toasts *, .proto-historias *, .proto-pagina * { box-sizing: border-box; }
+
+/* ---------- barra ---------- */
+
+.proto-barra {
+  position: fixed;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  z-index: 2147483000;
+  width: max-content;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  max-width: calc(100vw - 16px);
+  padding: 6px 8px;
+  border-radius: 14px;
+  background: var(--proto-escuro);
+  color: #fff;
+  font-size: 12px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .35), 0 0 0 1px rgba(255, 255, 255, .08);
+}
+.proto-barra a, .proto-barra button {
+  appearance: none;
+  border: 0;
+  margin: 0;
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: var(--proto-escuro-2);
+  color: #fff;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.proto-barra a:hover, .proto-barra button:hover { background: #374151; }
+.proto-barra .proto-ativo { background: var(--proto-acento); color: var(--proto-escuro); }
+.proto-barra b { font-weight: 700; margin-left: 2px; }
+.proto-campo { display: inline-flex; align-items: center; gap: 4px; color: #d1d5db; }
+.proto-campo span { white-space: nowrap; }
+.proto-campo select {
+  font: inherit;
+  color: #fff;
+  background: var(--proto-escuro-2);
+  border: 1px solid #374151;
+  border-radius: 8px;
+  padding: 4px 6px;
+  max-width: 170px;
+}
+.proto-selo {
+  display: inline-block;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--proto-acento);
+  color: var(--proto-escuro);
+  font-weight: 800;
+  font-size: 11px;
+  letter-spacing: .06em;
+}
+.proto-barra button.proto-selo { background: var(--proto-acento); color: var(--proto-escuro); }
+.proto-relogio { color: #fde68a; padding: 0 4px; }
+body.proto-barra-minimizada .proto-barra { left: 12px; transform: none; padding: 4px; }
+body:not(.proto-barra-minimizada)::after { content: ""; display: block; height: 76px; }
+
+/* ---------- quadro de celular ---------- */
+
+body.proto-celular { background: #d4d4d8; }
+/* 390 x 844 pontos, o tamanho de um iPhone comum; no celular de verdade (até 500px) o quadro some */
+body.proto-celular #proto-quadro {
+  position: relative;
+  width: 390px;
+  max-width: 100%;
+  height: min(844px, calc(100vh - 40px));
+  margin: 20px auto 0;
+  overflow: hidden;
+  border-radius: 54px;
+  background: var(--fundo, #fff);
+  box-shadow: 0 0 0 11px #0b0b0c, 0 0 0 13px #2a2a2e, 0 30px 70px rgba(0, 0, 0, .38);
+  transform: translateZ(0); /* position: fixed dentro do app fica preso ao quadro, sem rolar junto */
+}
+body.proto-celular #app { height: 100%; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+/* avisos dentro do aparelho, embaixo, na zona do polegar e acima da barra de abas */
+body.proto-celular #proto-quadro .proto-toasts { top: auto; bottom: 112px; width: calc(100% - 24px); }
+@media (max-width: 500px) {
+  body.proto-celular { background: var(--fundo, #fff); }
+  body.proto-celular #proto-quadro { width: auto; height: auto; margin: 0; overflow: visible; border-radius: 0; box-shadow: none; transform: none; }
+  body.proto-celular #app { height: auto; overflow: visible; }
+  body.proto-celular .proto-toasts { top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 96px); }
+}
+body.proto-foto .proto-dock-cel, body.proto-foto .cel-status-ilha .proto-chip { visibility: hidden !important; }
+
+/* ---------- faixa de roteiro e alvo ---------- */
+
+.proto-faixa {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2147483002;
+  padding: 10px 16px;
+  background: #1e3a8a;
+  color: #fff;
+  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  text-align: center;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .25);
+}
+.proto-faixa button { margin-left: 10px; padding: 3px 10px; border: 0; border-radius: 6px; background: rgba(255, 255, 255, .2); color: #fff; font: inherit; cursor: pointer; }
+.proto-faixa-ok { background: #065f46; }
+.proto-faixa-erro { background: #991b1b; }
+.proto-alvo { outline: 3px solid #f59e0b !important; outline-offset: 3px; box-shadow: 0 0 0 8px rgba(245, 158, 11, .25) !important; }
+
+/* ---------- modo foto do verificador ---------- */
+
+body.proto-foto .proto-barra, body.proto-foto .proto-toasts, body.proto-foto .proto-historias, body.proto-foto .proto-faixa { display: none !important; }
+body.proto-foto::after { display: none !important; }
+
+/* ---------- toasts ---------- */
+
+.proto-toasts {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2147483001;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(420px, calc(100vw - 24px));
+  pointer-events: none;
+}
+.proto-toast {
+  pointer-events: auto;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--proto-escuro);
+  color: #fff;
+  font-size: 14px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .25);
+}
+.proto-toast a { color: #fde68a; }
+.proto-toast-erro { background: #991b1b; }
+.proto-toast-ok { background: #065f46; }
+.proto-toast-tipo {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, .15);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+
+/* ---------- painel de histórias ---------- */
+
+.proto-historias {
+  position: fixed;
+  right: 12px;
+  bottom: 72px;
+  z-index: 2147483000;
+  width: min(380px, calc(100vw - 24px));
+  max-height: 55vh;
+  overflow: auto;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #fff;
+  color: #111827;
+  font-size: 13px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, .3), 0 0 0 1px var(--proto-borda);
+}
+.proto-historias header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.proto-historias header button { border: 0; background: none; font-size: 20px; cursor: pointer; color: var(--proto-suave); }
+.proto-hist { padding: 8px 0; border-top: 1px solid var(--proto-borda); }
+.proto-hist-id { font-weight: 700; color: #b45309; }
+.proto-hist-como { margin-top: 4px; color: var(--proto-suave); }
+
+/* ---------- mapa e bastidores ---------- */
+
+body.proto-interna { background: #f3f4f6 !important; color: #111827 !important; }
+
+.proto-pagina {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 32px 20px 40px;
+  color: #111827;
+  font-size: 15px;
+}
+.proto-pagina h1, .proto-pagina h2, .proto-pagina h3, .proto-pagina p, .proto-pagina li, .proto-pagina table {
+  font-family: inherit; letter-spacing: normal; text-transform: none;
+}
+.proto-pagina h1 { font-size: 28px; margin: 10px 0 6px; }
+.proto-pagina h2 { font-size: 19px; margin: 34px 0 10px; }
+.proto-pagina h3 { font-size: 16px; margin: 0 0 4px; }
+.proto-pagina a { color: #1d4ed8; }
+.proto-pagina ul, .proto-pagina ol { padding-left: 20px; }
+.proto-pagina li { margin: 4px 0; }
+.proto-suave { color: var(--proto-suave); }
+.proto-vazio { color: var(--proto-suave); font-style: italic; }
+.proto-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
+.proto-cartao { padding: 16px; border: 1px solid var(--proto-borda); border-radius: 12px; background: #fff; }
+.proto-botao {
+  display: inline-block;
+  margin: 8px 0 4px;
+  padding: 7px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--proto-escuro);
+  color: #fff !important;
+  font: inherit;
+  font-size: 14px;
+  text-decoration: none;
+  cursor: pointer;
+}
+.proto-link { border: 0; padding: 0; background: none; color: #1d4ed8; font: inherit; text-decoration: underline; cursor: pointer; text-align: left; }
+.proto-lista { border: 1px solid var(--proto-borda); border-radius: 12px; overflow: hidden; }
+.proto-linha { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 16px; border-top: 1px solid var(--proto-borda); background: #fff; }
+.proto-linha:first-child { border-top: 0; }
+.proto-tabela-wrap { overflow-x: auto; border: 1px solid var(--proto-borda); border-radius: 12px; }
+.proto-tabela { width: 100%; border-collapse: collapse; font-size: 14px; background: #fff; }
+.proto-tabela th, .proto-tabela td { padding: 9px 12px; border-top: 1px solid var(--proto-borda); text-align: left; vertical-align: top; }
+.proto-tabela th { border-top: 0; background: var(--proto-claro); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--proto-suave); }
+.proto-tr-fora td { color: var(--proto-suave); }
+.proto-status { display: inline-block; margin-top: 4px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+.proto-status-parcial { background: #fef3c7; color: #92400e; }
+.proto-status-fora { background: #f3f4f6; color: #4b5563; }
+.proto-status-alto { background: #fee2e2; color: #991b1b; }
+.proto-roteiro ol { margin: 8px 0 0; color: #374151; font-size: 14px; }
+.proto-roteiro { align-items: flex-start; }
+.proto-filtros { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 16px; }
+.proto-filtros a { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--proto-borda); text-decoration: none; color: #111827; }
+.proto-filtros a.proto-ativo { background: var(--proto-escuro); color: #fff; border-color: var(--proto-escuro); }
+.proto-evento { margin: 0 0 12px; padding: 14px 16px; border: 1px solid var(--proto-borda); border-radius: 12px; background: #fff; }
+.proto-evento .proto-toast-tipo { background: #fef3c7; color: #92400e; }
+.proto-evento-cab { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.proto-evento-cab .proto-suave { margin-left: auto; font-size: 13px; }
+.proto-evento-corpo { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--proto-borda); }
+
+/* ---------- controles do protótipo dentro de uma tela ---------- */
+
+.proto-controles {
+  margin: 16px 0;
+  padding: 12px 14px;
+  border: 1.5px dashed #f59e0b;
+  border-radius: 12px;
+  background: #fffbeb;
+  color: #78350f;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.proto-controles::before {
+  content: "Controle do protótipo";
+  display: block;
+  margin-bottom: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: #b45309;
+}
+
+/* ---------- erro de tela ---------- */
+
+.proto-404 {
+  margin: 40px auto;
+  max-width: 560px;
+  padding: 20px;
+  border: 2px solid #dc2626;
+  border-radius: 12px;
+  background: #fef2f2;
+  color: #7f1d1d;
+}
+
+/* fotos do verificador: sem animação, para a foto mostrar a tela parada no estado final */
+body.proto-foto *, body.proto-foto *::before, body.proto-foto *::after { animation: none !important; transition: none !important; }

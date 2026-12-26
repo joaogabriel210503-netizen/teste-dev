@@ -1,0 +1,87 @@
+/* Parte "morador" (prefixo mo-) e pedaços compartilhados com o aprovador (conta, ficha, citação) */
+.cel .mo-semana-bloco { margin-bottom: 14px; }
+.cel .mo-semana { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; font-size: 14px; color: var(--ink-3); font-weight: 600; }
+.cel .mo-dias { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.cel .mo-dia { display: grid; justify-items: center; align-content: center; gap: 1px; min-height: 68px; padding: 6px 0 8px; border: 1px solid var(--linha); border-radius: var(--raio-m); background: var(--superficie); color: var(--ink-2); cursor: pointer; font: inherit; }
+.cel .mo-dia small { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; font-weight: 650; color: var(--ink-3); }
+.cel .mo-dia b { font-family: var(--fonte-display); font-size: 21px; font-weight: 750; line-height: 1.15; color: var(--ink); }
+.cel .mo-dia i { width: 6px; height: 6px; border-radius: 50%; background: transparent; }
+.cel .mo-dia i.tem { background: var(--ink-4); }
+.cel .mo-dia.ativo { background: var(--marca); border-color: var(--marca); box-shadow: var(--sombra-2); }
+.cel .mo-dia.ativo small, .cel .mo-dia.ativo b { color: var(--sobre-marca); }
+.cel .mo-dia.ativo i.tem { background: var(--apoio); }
+.cel .mo-dia-cab { margin: 18px 2px 10px; }
+.cel .mo-dia-cab h2 { margin: 0; font-size: 20px; font-family: var(--fonte-display); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cel .mo-dia-cab p { margin: 2px 0 0; font-size: 15px; color: var(--ink-3); }
+.cel .mo-legenda { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0 2px 12px; padding: 0; list-style: none; font-size: 14px; color: var(--ink-2); }
+.cel .mo-legenda li { display: flex; align-items: center; gap: 6px; }
+.cel .mo-l { width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid var(--linha-forte); }
+.cel .mo-l-livre { background: var(--superficie); }
+.cel .mo-l-conf { background: var(--marca); border-color: var(--marca); }
+.cel .mo-l-pend { background: repeating-linear-gradient(135deg, var(--aviso-wash) 0 4px, #fff 4px 8px); border-color: var(--aviso); }
+.cel .mo-fechada { margin: 6px 4px; font-size: 14px; color: var(--ink-3); text-align: center; }
+.cel .mo-blocos { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 4px; }
+.cel .mo-bloco { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 6px 14px; border-radius: var(--raio); border: 1px solid var(--linha); background: var(--superficie); color: var(--ink); font-size: 16px; }
+.cel .mo-hora { flex: none; width: 50px; font-variant-numeric: tabular-nums; font-weight: 650; color: var(--ink-2); }
+.cel .mo-txt { flex: 1; min-width: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; }
+.cel .mo-txt small { font-size: 14px; color: inherit; opacity: .85; }
+.cel .mo-livre { color: var(--ink-2); }
+.cel .mo-livre .ic { color: var(--luz-forte); }
+.cel .mo-livre:active { background: var(--luz-wash); }
+.cel .mo-passou { background: transparent; border-style: dashed; color: var(--ink-3); }
+.cel .mo-conf { background: var(--marca); border-color: var(--marca); color: var(--sobre-marca); }
+.cel .mo-conf .mo-hora { color: color-mix(in srgb, var(--sobre-marca) 80%, transparent); }
+.cel .mo-pend { background: repeating-linear-gradient(135deg, var(--aviso-wash) 0 8px, #fff 8px 16px); border-color: var(--aviso-linha); color: var(--aviso-texto); }
+.cel .mo-pend .mo-hora { color: var(--aviso-texto); }
+.cel .mo-meu { box-shadow: 0 0 0 2px var(--apoio), 0 0 0 3px var(--marca-clara); }
+.cel .mo-par { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.cel .mo-dica { margin: -4px 2px 14px; font-size: 14px; color: var(--ink-3); }
+.cel .mo-resumo { display: flex; gap: 12px; align-items: flex-start; padding: 14px; margin-bottom: 16px; border-radius: var(--raio-m); background: var(--luz-wash); border: 1px solid var(--luz-linha); color: var(--ink); }
+.cel .mo-resumo .ic { flex: none; margin-top: 2px; color: var(--luz-forte); }
+.cel .mo-resumo p { margin: 4px 0 0; font-size: 15px; color: var(--ink-2); }
+.cel .mo-resumo-longo { background: var(--aviso-wash); border-color: var(--aviso-linha); }
+.cel .mo-resumo-longo .ic { color: var(--aviso-texto); }
+.cel .mo-espaco { height: 8px; }
+.cel .mo-ficha { padding: 18px; margin-bottom: 12px; border-radius: var(--raio-g); background: linear-gradient(160deg, var(--marca-clara), var(--marca) 75%); color: var(--sobre-marca); box-shadow: var(--sombra-2); }
+.cel .mo-ficha-topo { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.cel .mo-ficha-topo small { font-size: 14px; opacity: .8; }
+.cel .mo-quando { margin: 14px 0 0; font-family: var(--fonte-display); font-size: 22px; color: var(--sobre-marca); }
+.cel .mo-horas { margin: 2px 0 12px; font-family: var(--fonte-display); font-size: 34px; font-weight: 750; letter-spacing: -.02em; }
+.cel .mo-horas span { font-size: 16px; font-weight: 600; opacity: .8; margin-left: 6px; }
+.cel .mo-dl { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0; padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, .2); }
+.cel .mo-dl dt { font-size: 13px; opacity: .75; }
+.cel .mo-dl dd { margin: 2px 0 0; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.cel .mo-card { padding: 16px; margin-bottom: 12px; }
+.cel .mo-card h3 { margin: 0 0 6px; font-size: 16px; display: flex; align-items: center; gap: 8px; }
+.cel .mo-card p { margin: 6px 0 0; font-size: 16px; color: var(--ink-2); }
+.cel .mo-card .btn { margin-top: 12px; }
+.cel .mo-prazo { background: var(--aviso-wash); border-color: var(--aviso-linha); }
+.cel .mo-prazo h3 { color: var(--aviso-texto); }
+.cel .mo-prazo-data { font-family: var(--fonte-display); font-size: 24px; font-weight: 750; color: var(--ink) !important; }
+.cel .mo-prazo-data span { font-size: 15px; font-weight: 600; color: var(--aviso-texto); margin-left: 6px; }
+.cel .mo-pequeno { font-size: 14px !important; color: var(--ink-3) !important; margin-top: 0 !important; }
+.cel .mo-citacao { margin: 10px 0 0; padding: 12px 14px; border-left: 4px solid var(--apoio-forte); border-radius: 0 var(--raio) var(--raio) 0; background: var(--apoio-wash); color: var(--ink); font-size: 16px; line-height: 1.5; }
+.cel .mo-link-wa { margin: 8px 0 0; }
+.cel .mo-link-wa small { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--ink-3); }
+.cel .conta-cab { display: flex; gap: 14px; align-items: center; margin-bottom: 8px; }
+.cel .conta-cab strong { display: block; font-size: 17px; }
+.cel .conta-cab small { display: block; font-size: 14px; color: var(--ink-3); overflow-wrap: anywhere; }
+.cel .mo-avisos { display: grid; gap: 10px; }
+.cel .mo-aviso { display: flex; gap: 12px; padding: 14px; border-radius: var(--raio-m); background: var(--superficie); border: 1px solid var(--linha); }
+.cel .mo-aviso.novo { border-color: var(--luz-linha); box-shadow: var(--sombra-1); }
+.cel .mo-aviso-ic { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: var(--wash); color: var(--marca-clara); }
+.cel .tipo-prazo-1h .mo-aviso-ic { background: var(--aviso-wash); color: var(--aviso-texto); }
+.cel .tipo-aprovado .mo-aviso-ic { background: var(--luz-wash); color: var(--luz-forte); }
+.cel .tipo-recusado .mo-aviso-ic { background: var(--perigo-wash); color: var(--perigo-texto); }
+.cel .mo-aviso-corpo { min-width: 0; flex: 1; }
+.cel .mo-aviso-corpo header { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.cel .mo-aviso-corpo p { margin: 4px 0 4px; font-size: 16px; color: var(--ink-2); }
+.cel .mo-aviso-corpo small { font-size: 14px; color: var(--ink-3); }
+.cel .mo-aviso-acoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.cel .mo-ler-todos { margin-bottom: 12px; }
+
+.mo-envolve { display: contents; }
+.cel .mo-dica { font-size: 15px; }
+
+.cel .mo-dia-cab h2::first-letter, .cel .mo-quando::first-letter { text-transform: uppercase; }
+.cel .mo-dia-cab h2 .selo { font-size: 13px; }

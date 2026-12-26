@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <!-- viewport-fit=cover: no celular de verdade o app usa a tela toda e respeita o entalhe (safe area) -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1D2B53">
+  <!-- aberto pela tela de início do iPhone, o protótipo some com a barra do navegador -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <title>Jogo Marcado</title>
+  <link rel="icon" href="assets/favicon.svg">
+  <!-- app de celular: <link rel="apple-touch-icon" href="assets/img/<produto>-icone-app.png"> (PNG 1024, sem transparência) -->
+  <link rel="stylesheet" href="proto/proto.css">
+  <link rel="stylesheet" href="css/app.css">
+  <link rel="stylesheet" href="css/morador.css">
+  <link rel="stylesheet" href="css/aprovador.css">
+</head>
+<body>
+  <div id="app"></div>
+
+  <!--
+    Scripts clássicos, nesta ordem. Nunca use type="module" nem fetch():
+    o navegador bloqueia os dois quando o arquivo é aberto com duplo clique (file://).
+  -->
+  <script src="proto/proto.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/dados.js"></script>
+  <script src="js/regras.js"></script>
+  <script src="js/servico.js"></script>
+  <script src="js/comum.js"></script>
+  <script src="js/casca.js"></script>
+  <script src="js/telas/entrar.js"></script>
+  <script src="js/telas/morador.js"></script>
+  <script src="js/telas/aprovador.js"></script>
+  <script src="js/cobertura/_inicio.js"></script>
+  <script src="js/cobertura/morador.js"></script>
+  <script src="js/cobertura/aprovador.js"></script>
+  <script src="js/cenarios.js"></script>
+  <script src="js/roteiros.js"></script>
+  <script src="js/cobertura.js"></script>
+  <script>Proto.iniciar();</script>
+</body>
+</html>
