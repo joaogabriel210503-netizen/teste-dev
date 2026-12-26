@@ -1,9 +1,9 @@
 // Telas, em HTML renderizado no servidor. Classes e textos seguem o protótipo; as cores vêm dos tokens do tema em public/css/app.css.
 import type { Config } from '../config.ts';
 import type { Pessoa } from '../pessoas.ts';
-import type { DetalheDeAgendamento, OcupacaoVisivel } from '../agendamentos.ts';
-import { blocosDoDia, diasDaJanela } from '../dominio/agenda.ts';
-import { diaCurto, diaExtenso, diaMes, duracaoTexto, hhmm, horaCurta, localDe, minutosDe } from '../dominio/tempo.ts';
+import type { DetalheDeAgendamento, ItemDeLista, OcupacaoVisivel } from '../agendamentos.ts';
+import { blocosDoDia, diasDaJanela, ehProximo, rotuloDoEstado } from '../dominio/agenda.ts';
+import { dataHoraCurta, diaCurto, diaExtenso, diaMes, duracaoTexto, faltaTexto, hhmm, horaCurta, localDe, minutosDe } from '../dominio/tempo.ts';
 import { esc, icone, plural } from './html.ts';
 
 type Aba = { rotulo: string; icone: Parameters<typeof icone>[0]; href: string; ativo: boolean };
@@ -57,8 +57,11 @@ ${o.erro ? `<p class="erro-geral" role="alert">${esc(o.erro)}</p>` : ''}
 </form></main></div>`);
 }
 
-export function abasDoMorador(ativo: 'agenda'): Aba[] {
-  return [{ rotulo: 'Agenda', icone: 'calendario', href: '/morador/agenda', ativo: ativo === 'agenda' }];
+export function abasDoMorador(ativo: 'agenda' | 'meus' | null): Aba[] {
+  return [
+    { rotulo: 'Agenda', icone: 'calendario', href: '/morador/agenda', ativo: ativo === 'agenda' },
+    { rotulo: 'Agendamentos', icone: 'tarefas', href: '/morador/meus', ativo: ativo === 'meus' }
+  ];
 }
 
 export function telaAgenda(o: { diaEscolhido: string | null; agora: Date; cfg: Config; ocupacoes: (dia: string) => OcupacaoVisivel[]; feito?: boolean }): string {
@@ -150,15 +153,65 @@ ${resumo}`;
 }
 
 
-export function telaAgendamento(a: DetalheDeAgendamento, agora: Date): string {
+const seloDoEstado = (estado: string, fim: Date, agora: Date) => {
+  const r = rotuloDoEstado(estado, fim, agora);
+  return `<span class="selo selo-${r.tom}">${esc(r.texto)}</span>`;
+};
+
+export function telaMeus(o: { itens: ItemDeLista[]; visao: 'meus' | 'apto'; apartamento: string; agora: Date }): string {
+  const { itens, visao, agora } = o;
+  const proximos = itens.filter((i) => ehProximo(i.estado, i.fim, agora)).sort((x, y) => x.inicio.getTime() - y.inicio.getTime());
+  const anteriores = itens.filter((i) => !ehProximo(i.estado, i.fim, agora)).sort((x, y) => y.inicio.getTime() - x.inicio.getTime());
+  const linha = (i: ItemDeLista) => {
+    const l = localDe(i.inicio);
+    const texto = duracaoTexto(Math.round((i.fim.getTime() - i.inicio.getTime()) / 60000))
+      + (visao === 'apto' && !i.meu ? ` · ${i.responsavel}` : '')
+      + (i.estado === 'pendente' && i.prazo ? ` · decisão até ${dataHoraCurta(i.prazo)}` : '');
+    return `<li><a href="/morador/agendamentos/${i.id}" class="cel-lista-linha"><span class="cel-lista-meio"><strong>${esc(diaCurto(l.dia))} · ${hhmm(l.minutos)}–${hhmm(localDe(i.fim).minutos)}</strong><small>${esc(texto)}</small></span><span class="cel-lista-dir">${seloDoEstado(i.estado, i.fim, agora)}</span>${icone('avancar', 18)}</a></li>`;
+  };
+  const grupo = (titulo: string, lista: ItemDeLista[]) => lista.length ? `<h2 class="cel-lista-titulo">${titulo}</h2><ul class="cel-lista">${lista.map(linha).join('')}</ul>` : '';
+  const vazio = (titulo: string, texto: string) => `<div class="vazio"><h3>${esc(titulo)}</h3><p>${esc(texto)}</p><a class="btn btn-primario" href="/morador/agenda">Ver a agenda</a></div>`;
+
+  let corpo = grupo('Próximos', proximos) + grupo('Anteriores', anteriores);
+  if (!itens.length) {
+    corpo = vazio(visao === 'apto' ? 'Nenhum Agendamento no seu Apartamento' : 'Você ainda não agendou a Quadra', 'Escolha um Bloco livre na agenda e confirme em poucos toques.');
+  } else if (!proximos.length) {
+    corpo = vazio('Nada marcado por enquanto', 'Seus próximos Agendamentos aparecem aqui.') + corpo;
+  }
+  const seg = `<div class="segmentado" role="tablist"><a href="/morador/meus"${visao === 'meus' ? ' class="ativo" aria-current="page"' : ''}>Meus</a><a href="/morador/meus?visao=apto"${visao === 'apto' ? ' class="ativo" aria-current="page"' : ''}>Apto ${esc(o.apartamento)}</a></div>`;
+  return pagina('Agendamentos', appCelular({
+    titulo: 'Agendamentos',
+    conteudo: `${seg}<div class="mo-espaco"></div>${corpo}`,
+    rodape: `<a class="btn btn-primario btn-grande" href="/morador/agendar">${icone('mais', 18)}Agendar a Quadra</a>`,
+    abas: abasDoMorador('meus')
+  }));
+}
+
+export function telaAgendamento(a: DetalheDeAgendamento, o: { agora: Date; pessoaId: string }): string {
+  const { agora } = o;
   const l = localDe(a.inicio);
-  const rotulo = a.estado === 'pendente' ? 'Pendente' : new Date(a.fim) <= agora ? 'Realizado' : a.estado === 'aprovado' ? 'Aprovado' : 'Confirmado';
   const minutos = Math.round((a.fim.getTime() - a.inicio.getTime()) / 60000);
+  const ficha = `<section class="mo-ficha"><div class="mo-ficha-topo">${seloDoEstado(a.estado, a.fim, agora)}</div>
+<h2 class="mo-quando">${esc(diaExtenso(l.dia))}</h2><p class="mo-horas num">${hhmm(l.minutos)} – ${hhmm(localDe(a.fim).minutos)} <span>${duracaoTexto(minutos)}</span></p>
+<dl class="mo-dl"><div><dt>Responsável</dt><dd>${esc(a.moradorNome)}${a.moradorId === o.pessoaId ? ' (você)' : ''}</dd></div><div><dt>Apartamento</dt><dd>${esc(a.apartamento)}</dd></div></dl></section>`;
+
+  let cartoes = '';
+  if (a.estado === 'pendente' && a.prazo) {
+    cartoes += `<section class="cartao mo-card mo-prazo"><h3>${icone('relogio', 18)}Prazo de Aprovação</h3><p class="mo-prazo-data num">${dataHoraCurta(a.prazo)} <span>${faltaTexto(agora, a.prazo)}</span></p>
+<p>Os Blocos já estão reservados para você. Sem decisão até esse momento, o pedido é tratado como negado e os Blocos voltam a ficar livres.</p></section>`;
+  }
+  if (a.justificativa) cartoes += `<section class="cartao mo-card"><h3>Justificativa</h3><p>${esc(a.justificativa)}</p></section>`;
+  if (a.decisao) {
+    cartoes += `<section class="cartao mo-card"><h3>${a.estado === 'recusado' ? 'Recusado' : 'Aprovado'} por ${esc(a.decisao.porNome)}</h3><p class="mo-pequeno">${dataHoraCurta(a.decisao.em)}</p>${a.decisao.observacao ? `<blockquote class="mo-citacao">${esc(a.decisao.observacao)}</blockquote>` : ''}</section>`;
+  }
+  if (a.estado === 'expirado' && a.prazo) {
+    cartoes += `<section class="cartao mo-card"><h3>Sem decisão a tempo</h3><p>O Prazo de Aprovação (${dataHoraCurta(a.prazo)}) passou sem decisão. O pedido foi tratado como negado; os Blocos e o Limite diário do dia voltaram.</p></section>`;
+  }
   return pagina('Agendamento', appCelular({
     titulo: 'Agendamento',
-    conteudo: `<div class="mo-ficha"><span class="selo selo-apoio">${rotulo}</span><p class="mo-quando">${esc(diaCurto(l.dia))} · ${hhmm(l.minutos)}–${hhmm(localDe(a.fim).minutos)}</p><p class="mo-horas">${duracaoTexto(minutos)}</p></div>`,
-    abas: abasDoMorador('agenda').map((x) => ({ ...x, ativo: false })),
-    voltar: `/morador/agenda?dia=${l.dia}`
+    conteudo: ficha + cartoes,
+    abas: abasDoMorador(null),
+    voltar: '/morador/meus'
   }));
 }
 

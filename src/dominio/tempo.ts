@@ -84,3 +84,20 @@ export function duracaoTexto(minutos: number): string {
   if (h && m) return `${h}h${doisDigitos(m)}`;
   return h ? `${h}h` : `${m} min`;
 }
+
+/** "28/12 às 09:00". */
+export function dataHoraCurta(instante: Date): string {
+  const l = localDe(instante);
+  return `${diaMes(l.dia)} às ${hhmm(l.minutos)}`;
+}
+
+/** Quanto falta de `de` até `ate`: "em 40 min", "em 3h30", "em 2 dias e 3h". */
+export function faltaTexto(de: Date, ate: Date): string {
+  const min = Math.round((ate.getTime() - de.getTime()) / 60000);
+  if (min <= 0) return 'agora';
+  if (min < 60) return `em ${min} min`;
+  if (min < 1440) return `em ${Math.floor(min / 60)}h${min % 60 ? doisDigitos(min % 60) : ''}`;
+  const d = Math.floor(min / 1440);
+  const h = Math.floor((min % 1440) / 60);
+  return `em ${d} ${d === 1 ? 'dia' : 'dias'}${h ? ` e ${h}h` : ''}`;
+}

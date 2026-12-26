@@ -28,9 +28,19 @@ export function abrirBanco(arquivo: string): Banco {
       inicio INTEGER NOT NULL,
       fim INTEGER NOT NULL,
       estado TEXT NOT NULL,
-      criado_em INTEGER NOT NULL
+      criado_em INTEGER NOT NULL,
+      justificativa TEXT,
+      prazo INTEGER,
+      decisao_por TEXT REFERENCES pessoas(id),
+      decisao_em INTEGER,
+      decisao_obs TEXT
     );
     CREATE INDEX IF NOT EXISTS agendamentos_inicio ON agendamentos(inicio);
   `);
+  // Bancos criados antes de uma coluna nova ganham a coluna aqui.
+  const existentes = (db.prepare('PRAGMA table_info(agendamentos)').all() as { name: string }[]).map((c) => c.name);
+  for (const [coluna, tipo] of [['justificativa', 'TEXT'], ['prazo', 'INTEGER'], ['decisao_por', 'TEXT'], ['decisao_em', 'INTEGER'], ['decisao_obs', 'TEXT']] as const) {
+    if (!existentes.includes(coluna)) db.exec(`ALTER TABLE agendamentos ADD COLUMN ${coluna} ${tipo}`);
+  }
   return db;
 }

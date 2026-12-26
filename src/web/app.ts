@@ -5,12 +5,12 @@ import { extname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Banco } from '../banco.ts';
 import type { Config } from '../config.ts';
-import { agendamentoDoApartamento, agendar, ocupacoesVisiveis } from '../agendamentos.ts';
+import { agendamentoDoApartamento, agendar, listarAgendamentos, ocupacoesVisiveis } from '../agendamentos.ts';
 import { diaValido, hhmm, localDe, minutosDe } from '../dominio/tempo.ts';
 import { buscarPorEmail, papelInicial, type Pessoa } from '../pessoas.ts';
 import { conferirSenha, HASH_FALSO } from '../senha.ts';
 import { criarSessao, DURACAO_SESSAO_MS, encerrarSessao, pessoaDaSessao } from '../sessoes.ts';
-import { abasDoMorador, telaAgenda, telaAgendamento, telaAgendar, telaConta, telaEntrar, telaErro, telaPendentes } from './visoes.ts';
+import { abasDoMorador, telaAgenda, telaAgendamento, telaAgendar, telaMeus, telaConta, telaEntrar, telaErro, telaPendentes } from './visoes.ts';
 
 export type Opcoes = { db: Banco; config: Config; agora: () => Date; cookieSeguro: boolean };
 
@@ -132,7 +132,7 @@ export function criarApp(op: Opcoes): RequestListener {
     const papel = papelInicial(pessoa);
 
     if (caminho === '/conta' && metodo === 'GET') {
-      return responder(res, 200, telaConta(pessoa, papel === 'morador' ? abasDoMorador('agenda').map((a) => ({ ...a, ativo: false })) : []));
+      return responder(res, 200, telaConta(pessoa, papel === 'morador' ? abasDoMorador(null) : []));
     }
 
     if (caminho === '/morador/agenda' && metodo === 'GET') {
@@ -144,13 +144,19 @@ export function criarApp(op: Opcoes): RequestListener {
       }));
     }
 
+    if (caminho === '/morador/meus' && metodo === 'GET') {
+      if (papel !== 'morador' || !pessoa.apartamento) return redirecionar(res, inicioDe(pessoa));
+      const visao = url.searchParams.get('visao') === 'apto' ? 'apto' : 'meus';
+      return responder(res, 200, telaMeus({ itens: listarAgendamentos(db, pessoa, visao), visao, apartamento: pessoa.apartamento, agora: op.agora() }));
+    }
+
     const detalhe = /^\/morador\/agendamentos\/([^/]+)$/.exec(caminho);
     if (detalhe && metodo === 'GET') {
       if (papel !== 'morador') return redirecionar(res, inicioDe(pessoa));
       const a = agendamentoDoApartamento(db, decodeURIComponent(detalhe[1] as string), pessoa);
       // Outro Apartamento e identificador inexistente recebem a mesma resposta.
       if (!a) return responder(res, 403, telaErro(403, 'Você não tem acesso a este Agendamento.'));
-      return responder(res, 200, telaAgendamento(a, op.agora()));
+      return responder(res, 200, telaAgendamento(a, { agora: op.agora(), pessoaId: pessoa.id }));
     }
 
     if (caminho === '/morador/agendar') {

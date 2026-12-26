@@ -10,6 +10,8 @@ export type Papel = 'morador' | 'aprovador' | null;
 
 export type Agendamento = { id: string; moradorId: string; apartamento: string; inicio: Date; fim: Date; estado: string };
 
+export type ItemDeLista = { id: string; inicio: Date; fim: Date; estado: string; prazo: Date | null; responsavel: string; meu: boolean };
+
 export type Resultado =
   | { ok: true; agendamento: Agendamento }
   | { ok: false; status: 403 | 422; erro: ErroDePedido | 'sem-permissao'; mensagem: string };
@@ -62,13 +64,39 @@ export function ocupacoesVisiveis(db: Banco, dia: string, pessoa: Pessoa): Ocupa
   });
 }
 
-export type DetalheDeAgendamento = Agendamento & { moradorNome: string };
+const primeiroNome = (nome: string) => nome.split(' ')[0] ?? nome;
+
+/** Os Agendamentos do Morador ("meus") ou de todo o Apartamento ("apto"). Nunca traz os de outro Apartamento. */
+export function listarAgendamentos(db: Banco, pessoa: Pessoa, visao: 'meus' | 'apto'): ItemDeLista[] {
+  const filtro = visao === 'apto' ? 'a.apartamento = ?' : 'a.morador_id = ?';
+  const valor = visao === 'apto' ? pessoa.apartamento : pessoa.id;
+  const linhas = db.prepare(`SELECT a.id, a.morador_id, a.inicio, a.fim, a.estado, a.prazo, p.nome
+    FROM agendamentos a JOIN pessoas p ON p.id = a.morador_id WHERE ${filtro}`).all(valor ?? '') as
+    { id: string; morador_id: string; inicio: number; fim: number; estado: string; prazo: number | null; nome: string }[];
+  return linhas.map((l) => ({
+    id: l.id, inicio: new Date(l.inicio), fim: new Date(l.fim), estado: l.estado,
+    prazo: l.prazo === null ? null : new Date(l.prazo), responsavel: primeiroNome(l.nome), meu: l.morador_id === pessoa.id
+  }));
+}
+
+export type DetalheDeAgendamento = Agendamento & {
+  moradorNome: string;
+  justificativa: string | null;
+  prazo: Date | null;
+  decisao: { porNome: string; em: Date; observacao: string | null } | null;
+};
 
 /** Um Agendamento só abre para quem mora no mesmo Apartamento. Para o resto, é como se não existisse. */
 export function agendamentoDoApartamento(db: Banco, id: string, pessoa: Pessoa): DetalheDeAgendamento | null {
-  const l = db.prepare(`SELECT a.id, a.morador_id, a.apartamento, a.inicio, a.fim, a.estado, p.nome
-    FROM agendamentos a JOIN pessoas p ON p.id = a.morador_id WHERE a.id = ?`).get(id) as
-    { id: string; morador_id: string; apartamento: string; inicio: number; fim: number; estado: string; nome: string } | undefined;
+  const l = db.prepare(`SELECT a.id, a.morador_id, a.apartamento, a.inicio, a.fim, a.estado, a.justificativa, a.prazo,
+      a.decisao_em, a.decisao_obs, p.nome, d.nome AS decisor
+    FROM agendamentos a JOIN pessoas p ON p.id = a.morador_id LEFT JOIN pessoas d ON d.id = a.decisao_por WHERE a.id = ?`).get(id) as
+    { id: string; morador_id: string; apartamento: string; inicio: number; fim: number; estado: string; justificativa: string | null;
+      prazo: number | null; decisao_em: number | null; decisao_obs: string | null; nome: string; decisor: string | null } | undefined;
   if (!l || !pessoa.apartamento || l.apartamento !== pessoa.apartamento) return null;
-  return { id: l.id, moradorId: l.morador_id, apartamento: l.apartamento, inicio: new Date(l.inicio), fim: new Date(l.fim), estado: l.estado, moradorNome: l.nome };
+  return {
+    id: l.id, moradorId: l.morador_id, apartamento: l.apartamento, inicio: new Date(l.inicio), fim: new Date(l.fim), estado: l.estado,
+    moradorNome: l.nome, justificativa: l.justificativa, prazo: l.prazo === null ? null : new Date(l.prazo),
+    decisao: l.decisor && l.decisao_em !== null ? { porNome: l.decisor, em: new Date(l.decisao_em), observacao: l.decisao_obs } : null
+  };
 }

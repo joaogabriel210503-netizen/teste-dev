@@ -16,6 +16,7 @@ export async function iniciar() {
   criarPessoa(db, { nome: 'Marina Duarte', email: 'marina@exemplo.com', apartamento: '304', aprovador: false, senha: SENHA });
   criarPessoa(db, { nome: 'Rafael Duarte', email: 'rafael@exemplo.com', apartamento: '304', aprovador: false, senha: SENHA });
   criarPessoa(db, { nome: 'Teodoro Salles', email: 'teodoro@exemplo.com', apartamento: '103', aprovador: false, senha: SENHA });
+  criarPessoa(db, { nome: 'Beatriz Nogueira', email: 'beatriz@exemplo.com', apartamento: '202', aprovador: false, senha: SENHA });
   criarPessoa(db, { nome: 'Helena Cardoso', email: 'helena@exemplo.com', apartamento: '601', aprovador: true, senha: SENHA });
   criarPessoa(db, { nome: 'Wagner Teixeira', email: 'wagner@exemplo.com', apartamento: null, aprovador: true, senha: SENHA });
   criarPessoa(db, { nome: 'Visitante', email: 'visitante@exemplo.com', apartamento: null, aprovador: false, senha: SENHA });
@@ -48,10 +49,13 @@ export async function iniciar() {
 }
 
 /** Grava um Agendamento direto no banco, para preparar cenários que as telas ainda não criam. */
-export function semear(db: Banco, o: { email: string; inicio: string; fim: string; estado?: string }): string {
+export function semear(db: Banco, o: { email: string; inicio: string; fim: string; estado?: string; justificativa?: string; prazo?: string; decisaoPor?: string; decisaoEm?: string; observacao?: string }): string {
   const pessoa = db.prepare('SELECT id, apartamento FROM pessoas WHERE email = ?').get(o.email) as { id: string; apartamento: string };
   const id = randomUUID();
-  db.prepare('INSERT INTO agendamentos (id, morador_id, apartamento, inicio, fim, estado, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(id, pessoa.id, pessoa.apartamento, new Date(o.inicio).getTime(), new Date(o.fim).getTime(), o.estado ?? 'confirmado', AGORA.getTime());
+  const decisor = o.decisaoPor ? (db.prepare('SELECT id FROM pessoas WHERE email = ?').get(o.decisaoPor) as { id: string }).id : null;
+  db.prepare(`INSERT INTO agendamentos (id, morador_id, apartamento, inicio, fim, estado, criado_em, justificativa, prazo, decisao_por, decisao_em, decisao_obs)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(id, pessoa.id, pessoa.apartamento, new Date(o.inicio).getTime(), new Date(o.fim).getTime(), o.estado ?? 'confirmado', AGORA.getTime(),
+      o.justificativa ?? null, o.prazo ? new Date(o.prazo).getTime() : null, decisor, o.decisaoEm ? new Date(o.decisaoEm).getTime() : null, o.observacao ?? null);
   return id;
 }

@@ -103,3 +103,27 @@ export function validarPedido(pedido: Pedido, agora: Date, cfg: Config, ocupacoe
   }
   return { ok: true, inicio, fim: fimInstante, duracaoMin: fim - ini };
 }
+
+// ---------- Estados ----------
+
+export type Tom = 'verde' | 'alerta' | 'perigo' | 'cinza';
+
+const ROTULOS: Record<string, { texto: string; tom: Tom }> = {
+  confirmado: { texto: 'Confirmado', tom: 'verde' },
+  aprovado: { texto: 'Aprovado', tom: 'verde' },
+  pendente: { texto: 'Pendente', tom: 'alerta' },
+  recusado: { texto: 'Recusado', tom: 'perigo' },
+  expirado: { texto: 'Expirado', tom: 'cinza' },
+  cancelado: { texto: 'Cancelado', tom: 'cinza' }
+};
+
+/** O rótulo que a pessoa vê. "Realizado" é só de exibição: o estado guardado continua confirmado ou aprovado. */
+export function rotuloDoEstado(estado: string, fim: Date, agora: Date): { texto: string; tom: Tom } {
+  if ((estado === 'confirmado' || estado === 'aprovado') && fim <= agora) return { texto: 'Realizado', tom: 'cinza' };
+  return ROTULOS[estado] ?? { texto: estado, tom: 'cinza' };
+}
+
+/** Um Agendamento é "próximo" enquanto ocupa Blocos e ainda não terminou. */
+export function ehProximo(estado: string, fim: Date, agora: Date): boolean {
+  return (estado === 'confirmado' || estado === 'pendente' || estado === 'aprovado') && fim > agora;
+}
