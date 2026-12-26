@@ -161,7 +161,8 @@ export function criarApp(op: Opcoes): RequestListener {
       const a = agendamentoDoApartamento(db, identificador(detalhe[1] as string), pessoa);
       // Outro Apartamento e identificador inexistente recebem a mesma resposta.
       if (!a) return responder(res, 403, telaErro(403, 'Você não tem acesso a este Agendamento.'));
-      const feito = url.searchParams.get('feito') === 'cancelado' ? 'cancelado' : undefined;
+      const parametro = url.searchParams.get('feito');
+      const feito = parametro === 'cancelado' || parametro === 'pendente' ? parametro : undefined;
       return responder(res, 200, telaAgendamento(a, { agora: op.agora(), pessoaId: pessoa.id, cfg: config, abrirCancelamento: url.searchParams.get('cancelar') === '1', feito }));
     }
 
@@ -186,7 +187,7 @@ export function criarApp(op: Opcoes): RequestListener {
         const mi = minutosDe(ini);
         const fimSugerido = url.searchParams.get('fim') ?? (mi !== null ? hhmm(Math.min(mi + 60, config.fecha)) : '');
         return responder(res, 200, telaAgendar({
-          rascunho: { dia: dia && diaValido(dia) ? dia : localDe(op.agora()).dia, ini, fim: fimSugerido },
+          rascunho: { dia: dia && diaValido(dia) ? dia : localDe(op.agora()).dia, ini, fim: fimSugerido, justificativa: url.searchParams.get('just') ?? '' },
           apartamento: pessoa.apartamento, cfg: config
         }));
       }
@@ -194,9 +195,10 @@ export function criarApp(op: Opcoes): RequestListener {
         const corpo = await lerCorpo(req);
         if (!corpo) return responder(res, 413, telaErro(413, 'Pedido grande demais.'));
         // Só dia, início e fim vêm do formulário. Quem agenda e de qual Apartamento vem da sessão.
-        const pedido = { dia: corpo.get('dia') ?? '', ini: corpo.get('ini') ?? '', fim: corpo.get('fim') ?? '' };
+        const pedido = { dia: corpo.get('dia') ?? '', ini: corpo.get('ini') ?? '', fim: corpo.get('fim') ?? '', justificativa: corpo.get('justificativa') ?? '' };
         const r = agendar(db, pessoa, papel, pedido, op.agora(), config);
         if (!r.ok) return responder(res, r.status, telaAgendar({ rascunho: pedido, erro: r.mensagem, apartamento: pessoa.apartamento, cfg: config }));
+        if (r.agendamento.estado === 'pendente') return redirecionar(res, `/morador/agendamentos/${r.agendamento.id}?feito=pendente`);
         return redirecionar(res, `/morador/agenda?dia=${pedido.dia}&feito=confirmado`);
       }
     }

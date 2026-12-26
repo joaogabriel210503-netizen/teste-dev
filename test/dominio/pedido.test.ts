@@ -25,8 +25,11 @@ describe('pedido de Agendamento aceito', () => {
     assert.ok(pedir('2026-12-30', '10:00', '13:00').ok);
   });
 
-  test('três horas e meia não confirmam (pedido longo é outro caminho)', () => {
-    assert.equal(recusa(pedir('2026-12-30', '10:00', '13:30')).erro, 'acima-do-limite');
+  test('três horas ficam abaixo do limite e confirmam na hora, sem prazo nem Justificativa', () => {
+    const r = pedir('2026-12-30', '10:00', '13:00');
+    assert.ok(r.ok);
+    assert.equal(r.longo, false);
+    assert.equal(r.prazo, null);
   });
 });
 
@@ -200,5 +203,63 @@ describe('Limite diário', () => {
   test('a sobreposição é checada antes do Limite diário', () => {
     const r = recusa(validarPedido({ dia: '2026-12-29', ini: '10:00', fim: '11:00' }, agora, cfg, { apartamento: '304', agendamentos: doApto('confirmado') }));
     assert.equal(r.erro, 'sobreposicao');
+  });
+});
+
+describe('pedido acima do Limite de três horas', () => {
+  const longo = (dia: string, ini: string, fim: string, justificativa: string | undefined, quando = agora, config = cfg) =>
+    validarPedido({ dia, ini, fim, justificativa }, quando, config, { apartamento: '304', agendamentos: [] });
+
+  test('três horas e meia viram pedido pendente, com a Justificativa sem os espaços das pontas', () => {
+    const r = longo('2026-12-30', '10:00', '13:30', '  Torneio de futsal do prédio  ');
+    assert.ok(r.ok);
+    assert.equal(r.longo, true);
+    assert.equal(r.justificativa, 'Torneio de futsal do prédio');
+    assert.equal(r.duracaoMin, 210);
+  });
+
+  test('o Prazo de Aprovação é 24h antes do início (o ajuste ao Expediente é de outro ticket)', () => {
+    const r = longo('2026-12-30', '10:00', '13:30', 'Torneio');
+    assert.ok(r.ok && r.prazo);
+    assert.equal(r.prazo.toISOString(), new Date('2026-12-29T10:00:00-03:00').toISOString());
+  });
+
+  test('exatamente 24h de antecedência aceita; 23h59 recusa', () => {
+    assert.ok(longo('2026-12-29', '09:00', '13:00', 'Evento').ok);
+    const cedo = new Date('2026-12-28T09:01:00-03:00');
+    const r = recusa(longo('2026-12-29', '09:00', '13:00', 'Evento', cedo));
+    assert.equal(r.erro, 'antecedencia');
+    assert.equal(r.mensagem, 'Pedidos acima de 3h precisam de pelo menos 24h de antecedência. Com menos tempo, a Quadra aceita Agendamentos de até 3h.');
+  });
+
+  test('Justificativa vazia ou só com espaços recusa', () => {
+    for (const vazia of [undefined, '', '   ', '\n\t ']) {
+      const r = recusa(longo('2026-12-30', '10:00', '13:30', vazia));
+      assert.equal(r.erro, 'sem-justificativa');
+      assert.equal(r.mensagem, 'Agendamentos acima de 3h pedem uma Justificativa. Explique por que precisa de mais tempo.');
+    }
+  });
+
+  test('uma Justificativa longa demais é recusada', () => {
+    assert.ok(longo('2026-12-30', '10:00', '13:30', 'a'.repeat(1000)).ok);
+    assert.equal(recusa(longo('2026-12-30', '10:00', '13:30', 'a'.repeat(1001))).erro, 'justificativa-longa');
+  });
+
+  test('a antecedência é checada antes da Justificativa', () => {
+    const r = recusa(longo('2026-12-28', '14:00', '18:00', ''));
+    assert.equal(r.erro, 'antecedencia');
+  });
+
+  test('até três horas, a Justificativa não é exigida e a antecedência não vale', () => {
+    const r = longo('2026-12-28', '14:00', '17:00', undefined);
+    assert.ok(r.ok);
+    assert.equal(r.longo, false);
+  });
+
+  test('o Limite de três horas e a antecedência vêm da configuração', () => {
+    const duas = { ...cfg, limiteMin: 120, antecedenciaLongoH: 48 };
+    assert.ok(longo('2026-12-29', '10:00', '12:30', undefined, agora, { ...cfg, limiteMin: 180 }).ok);
+    assert.equal(recusa(longo('2026-12-29', '10:00', '12:30', 'x', agora, duas)).erro, 'antecedencia');
+    assert.ok(longo('2026-12-30', '10:00', '12:30', 'x', agora, duas).ok);
   });
 });

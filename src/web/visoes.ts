@@ -2,8 +2,8 @@
 import type { Config } from '../config.ts';
 import type { Pessoa } from '../pessoas.ts';
 import type { DetalheDeAgendamento, ItemDeLista, OcupacaoVisivel } from '../agendamentos.ts';
-import { blocosDoDia, diasDaJanela, ehProximo, ocupa, podeCancelar, rotuloDoEstado } from '../dominio/agenda.ts';
-import { dataHoraCurta, diaCurto, diaExtenso, diaMes, duracaoTexto, faltaTexto, hhmm, horaCurta, localDe, minutosDe } from '../dominio/tempo.ts';
+import { blocosDoDia, diasDaJanela, ehProximo, ocupa, podeCancelar, prazoDeAprovacao, rotuloDoEstado } from '../dominio/agenda.ts';
+import { dataHoraCurta, diaCurto, diaExtenso, diaMes, diaValido, duracaoTexto, faltaTexto, hhmm, horaCurta, instanteDe, localDe, minutosDe } from '../dominio/tempo.ts';
 import { esc, icone, plural } from './html.ts';
 
 type Aba = { rotulo: string; icone: Parameters<typeof icone>[0]; href: string; ativo: boolean };
@@ -125,28 +125,34 @@ ${cabecalho}${lotado}${legenda}
   }));
 }
 
-export type Rascunho = { dia: string; ini: string; fim: string };
+export type Rascunho = { dia: string; ini: string; fim: string; justificativa?: string };
 
 export function telaAgendar(o: { rascunho: Rascunho; erro?: string; apartamento: string; cfg: Config }): string {
   const { rascunho: f, cfg } = o;
   const mi = minutosDe(f.ini);
   const mf = minutosDe(f.fim);
   const duracao = mi !== null && mf !== null && mf > mi ? mf - mi : 0;
-  const resumo = duracao && duracao <= cfg.limiteMin
-    ? `<div class="mo-resumo">${icone('check', 20)}<div><strong>${duracaoTexto(duracao)}: confirma na hora</strong><p>Até ${duracaoTexto(cfg.limiteMin)} não precisa de Aprovação.</p></div></div>`
-    : '';
+  const longo = duracao > cfg.limiteMin;
+  let resumo = '';
+  if (duracao && !longo) {
+    resumo = `<div class="mo-resumo">${icone('check', 20)}<div><strong>${duracaoTexto(duracao)}: confirma na hora</strong><p>Até ${duracaoTexto(cfg.limiteMin)} não precisa de Aprovação.</p></div></div>`;
+  } else if (longo) {
+    const prazo = diaValido(f.dia) && mi !== null ? prazoDeAprovacao(instanteDe(f.dia, mi), cfg) : null;
+    resumo = `<div class="mo-resumo mo-resumo-longo">${icone('relogio', 20)}<div><strong>${duracaoTexto(duracao)}: acima do Limite de ${duracaoTexto(cfg.limiteMin)}</strong><p>Vira um pedido pendente: os Blocos ficam reservados para você desde o envio e um Aprovador decide.${prazo ? ` Prazo de Aprovação: <b>${dataHoraCurta(prazo)}</b>.` : ''}</p></div></div>`;
+  }
+  const justificativa = `<div class="campo"><label for="mo-just">Justificativa</label><textarea id="mo-just" name="justificativa" rows="4" maxlength="1000" placeholder="Ex.: aniversário de 10 anos, com 18 crianças">${esc(f.justificativa ?? '')}</textarea><span class="ajuda">Obrigatória acima de ${duracaoTexto(cfg.limiteMin)}. O Aprovador lê antes de decidir.</span></div>`;
   const form = `${o.erro ? `<p class="erro-geral" role="alert">${esc(o.erro)}</p>` : ''}
 <div class="campo"><label for="mo-dia">Dia</label><input id="mo-dia" name="dia" type="date" value="${esc(f.dia)}"></div>
 <div class="mo-par"><div class="campo"><label for="mo-ini">Início</label><input id="mo-ini" name="ini" type="time" step="${cfg.bloco * 60}" value="${esc(f.ini)}"></div>
 <div class="campo"><label for="mo-fim">Fim</label><input id="mo-fim" name="fim" type="time" step="${cfg.bloco * 60}" value="${esc(f.fim)}"></div></div>
 <p class="mo-dica">Blocos de ${cfg.bloco} minutos (18:00, 18:30…), das ${hhmm(cfg.abre)} às ${hhmm(cfg.fecha)}, até ${cfg.janelaDias} dias à frente.</p>
-${resumo}`;
+${resumo}${justificativa}`;
   const tela = appCelular({
     titulo: 'Agendar a Quadra',
     subtitulo: `Apto ${o.apartamento} · um Agendamento por dia, somando todos os Moradores do Apartamento.`,
     conteudo: form,
     voltar: '/morador/agenda',
-    rodape: `<button type="submit" class="btn btn-primario btn-grande">${icone('check', 18)}Confirmar Agendamento</button>`,
+    rodape: `<button type="submit" class="btn btn-primario btn-grande">${icone(longo ? 'relogio' : 'check', 18)}${longo ? 'Enviar pedido para Aprovação' : 'Confirmar Agendamento'}</button>`,
     abas: []
   });
   return pagina('Agendar a Quadra', `<form class="mo-envolve" method="post" action="/morador/agendar" novalidate>${tela}</form>`);
@@ -187,7 +193,7 @@ export function telaMeus(o: { itens: ItemDeLista[]; visao: 'meus' | 'apto'; apar
   }));
 }
 
-export type OpcoesDoDetalhe = { agora: Date; pessoaId: string; cfg: Config; abrirCancelamento?: boolean; erro?: string; feito?: 'cancelado' };
+export type OpcoesDoDetalhe = { agora: Date; pessoaId: string; cfg: Config; abrirCancelamento?: boolean; erro?: string; feito?: 'cancelado' | 'pendente' };
 
 export function telaAgendamento(a: DetalheDeAgendamento, o: OpcoesDoDetalhe): string {
   const { agora } = o;
@@ -230,7 +236,8 @@ export function telaAgendamento(a: DetalheDeAgendamento, o: OpcoesDoDetalhe): st
 <div class="folha"><span class="folha-alca" aria-hidden="true"></span><h2>Cancelar este Agendamento?</h2><p>Os Blocos e o Limite diário do dia são liberados na hora e outro Morador pode usar a Quadra.</p>
 <form method="post" action="${enderecoDoDetalhe}/cancelar"><button class="btn btn-perigo btn-grande btn-bloco" type="submit">Cancelar Agendamento</button></form><a class="btn btn-grande btn-bloco" href="${enderecoDoDetalhe}">Manter</a></div></div>`
     : '';
-  const avisos = (o.feito === 'cancelado' ? '<p class="alerta-ok" role="status">Agendamento cancelado. A Quadra está livre de novo nesse horário.</p>' : '')
+  const avisos = (o.feito === 'pendente' ? '<p class="alerta-ok" role="status">Pedido enviado. Os Blocos já estão reservados para você.</p>' : '')
+    + (o.feito === 'cancelado' ? '<p class="alerta-ok" role="status">Agendamento cancelado. A Quadra está livre de novo nesse horário.</p>' : '')
     + (o.erro ? `<p class="erro-geral" role="alert">${esc(o.erro)}</p>` : '');
   return pagina('Agendamento', appCelular({
     titulo: 'Agendamento',

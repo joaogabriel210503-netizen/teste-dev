@@ -173,3 +173,8 @@ a.mo-oc { color: inherit; }
 .folha-alca { width: 40px; height: 4px; border-radius: 4px; background: var(--linha-forte); margin: 0 auto 4px; }
 .folha h2 { font-size: 19px; font-family: var(--fonte-display); }
 .folha p { margin: 0; color: var(--ink-2); }
+
+.mo-resumo-longo { background: var(--aviso-wash); border-color: var(--aviso-linha); }
+.mo-resumo-longo .ic { color: var(--aviso-texto); }
+.campo textarea { min-height: 96px; padding: 10px 14px; border: 1px solid var(--linha-forte); border-radius: var(--raio); background: var(--superficie); font-size: 16px; resize: vertical; }
+.ajuda { font-size: 14px; color: var(--ink-3); }

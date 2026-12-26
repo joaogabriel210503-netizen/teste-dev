@@ -27,9 +27,10 @@ export function agendar(db: Banco, pessoa: Pessoa, papelAtivo: Papel, pedido: Pe
   const v = validarPedido(pedido, agora, cfg, { apartamento: pessoa.apartamento, agendamentos: agendadosDoDia(db, pedido.dia) });
   if (!v.ok) return { ok: false, status: 422, erro: v.erro, mensagem: v.mensagem };
 
-  const agendamento: Agendamento = { id: randomUUID(), moradorId: pessoa.id, apartamento: pessoa.apartamento, inicio: v.inicio, fim: v.fim, estado: 'confirmado' };
-  db.prepare('INSERT INTO agendamentos (id, morador_id, apartamento, inicio, fim, estado, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(agendamento.id, agendamento.moradorId, agendamento.apartamento, v.inicio.getTime(), v.fim.getTime(), agendamento.estado, agora.getTime());
+  // O estado vem da regra, nunca do formulário: até o Limite de três horas confirma na hora; acima disso fica pendente.
+  const agendamento: Agendamento = { id: randomUUID(), moradorId: pessoa.id, apartamento: pessoa.apartamento, inicio: v.inicio, fim: v.fim, estado: v.longo ? 'pendente' : 'confirmado' };
+  db.prepare('INSERT INTO agendamentos (id, morador_id, apartamento, inicio, fim, estado, criado_em, justificativa, prazo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(agendamento.id, agendamento.moradorId, agendamento.apartamento, v.inicio.getTime(), v.fim.getTime(), agendamento.estado, agora.getTime(), v.justificativa, v.prazo ? v.prazo.getTime() : null);
   return { ok: true, agendamento };
 }
 

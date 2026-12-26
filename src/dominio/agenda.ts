@@ -61,11 +61,19 @@ export function dentroDaJanela(instante: Date, agora: Date, cfg: Config): boolea
 
 // ---------- Pedido de Agendamento ----------
 
-export type Pedido = { dia: string; ini: string; fim: string };
+export type Pedido = { dia: string; ini: string; fim: string; justificativa?: string };
 
-export type ErroDePedido = 'campos' | 'sobreposicao' | 'limite-diario' | 'fora-bloco' | 'ordem' | 'antes-abertura' | 'depois-fechamento' | 'janela' | 'acima-do-limite';
+const MAX_JUSTIFICATIVA = 1000;
 
-export type PedidoValido = { ok: true; inicio: Date; fim: Date; duracaoMin: number };
+export type ErroDePedido = 'campos' | 'sobreposicao' | 'limite-diario' | 'fora-bloco' | 'ordem' | 'antes-abertura' | 'depois-fechamento' | 'janela' | 'antecedencia' | 'sem-justificativa' | 'justificativa-longa';
+
+/** `longo` é o pedido acima do Limite de três horas: vira pendente e traz Justificativa e Prazo de Aprovação. */
+export type PedidoValido = { ok: true; inicio: Date; fim: Date; duracaoMin: number; longo: boolean; prazo: Date | null; justificativa: string | null };
+
+/** O momento limite para decidir um pedido pendente: 24h antes do início (o ajuste ao Expediente é de outro ticket). */
+export function prazoDeAprovacao(inicio: Date, cfg: Config): Date {
+  return new Date(inicio.getTime() - cfg.antecedenciaLongoH * 3600_000);
+}
 export type PedidoRecusado = { ok: false; erro: ErroDePedido; mensagem: string };
 
 /** O que o domínio precisa saber de fora para julgar um pedido: de quem é e o que já foi agendado. */
@@ -74,7 +82,6 @@ export type ContextoDoPedido = { apartamento: string; agendamentos: Agendado[] }
 /**
  * Confere um pedido contra as regras da agenda. `agendamentos` podem vir em qualquer estado e de qualquer dia:
  * o domínio decide sozinho quais ocupam Blocos e contam no Limite diário.
- * O pedido acima do Limite de três horas chega no ticket dele.
  */
 export function validarPedido(pedido: Pedido, agora: Date, cfg: Config, contexto: ContextoDoPedido): PedidoValido | PedidoRecusado {
   const no = (erro: ErroDePedido, mensagem: string): PedidoRecusado => ({ ok: false, erro, mensagem });
@@ -115,10 +122,18 @@ export function validarPedido(pedido: Pedido, agora: Date, cfg: Config, contexto
     const pendente = doApartamento.some((a) => a.estado === 'pendente') ? ' (um pedido pendente já conta)' : '';
     return no('limite-diario', `O Apto ${contexto.apartamento} já tem um Agendamento em ${diaMes(pedido.dia)}. O Limite diário é de ${cfg.limiteDiario} por Apartamento, somando todos os Moradores${pendente}.`);
   }
-  if (fim - ini > cfg.limiteMin) {
-    return no('acima-do-limite', `Por enquanto a Quadra só aceita Agendamentos de até ${duracaoTexto(cfg.limiteMin)}.`);
+  const duracaoMin = fim - ini;
+  if (duracaoMin <= cfg.limiteMin) return { ok: true, inicio, fim: fimInstante, duracaoMin, longo: false, prazo: null, justificativa: null };
+
+  // Acima do Limite de três horas: precisa de antecedência e de Justificativa, e fica pendente.
+  const limite = duracaoTexto(cfg.limiteMin);
+  if (inicio.getTime() - agora.getTime() < cfg.antecedenciaLongoH * 3600_000) {
+    return no('antecedencia', `Pedidos acima de ${limite} precisam de pelo menos ${cfg.antecedenciaLongoH}h de antecedência. Com menos tempo, a Quadra aceita Agendamentos de até ${limite}.`);
   }
-  return { ok: true, inicio, fim: fimInstante, duracaoMin: fim - ini };
+  const justificativa = (pedido.justificativa ?? '').trim();
+  if (!justificativa) return no('sem-justificativa', `Agendamentos acima de ${limite} pedem uma Justificativa. Explique por que precisa de mais tempo.`);
+  if (justificativa.length > MAX_JUSTIFICATIVA) return no('justificativa-longa', `A Justificativa pode ter até ${MAX_JUSTIFICATIVA} caracteres.`);
+  return { ok: true, inicio, fim: fimInstante, duracaoMin, longo: true, prazo: prazoDeAprovacao(inicio, cfg), justificativa };
 }
 
 // ---------- Estados ----------
