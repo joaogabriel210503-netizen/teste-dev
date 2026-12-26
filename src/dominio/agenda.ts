@@ -1,7 +1,7 @@
 // Módulo de domínio da agenda da Quadra. Roda sem banco, sem rede e sem tela:
 // o relógio entra sempre por parâmetro. Cresce a cada ticket.
 import type { Config } from '../config.ts';
-import { diaMes, diaValido, duracaoTexto, hhmm, instanteDe, localDe, minutosDe, somaDias } from './tempo.ts';
+import { diaDaSemana, diaMes, diaValido, duracaoTexto, hhmm, instanteDe, localDe, minutosDe, somaDias } from './tempo.ts';
 
 // ---------- Blocos ----------
 
@@ -65,14 +65,51 @@ export type Pedido = { dia: string; ini: string; fim: string; justificativa?: st
 
 const MAX_JUSTIFICATIVA = 1000;
 
-export type ErroDePedido = 'campos' | 'sobreposicao' | 'limite-diario' | 'fora-bloco' | 'ordem' | 'antes-abertura' | 'depois-fechamento' | 'janela' | 'antecedencia' | 'sem-justificativa' | 'justificativa-longa';
+export type ErroDePedido = 'campos' | 'sobreposicao' | 'limite-diario' | 'fora-bloco' | 'ordem' | 'antes-abertura' | 'depois-fechamento' | 'janela' | 'antecedencia' | 'sem-expediente' | 'sem-justificativa' | 'justificativa-longa';
 
 /** `longo` é o pedido acima do Limite de três horas: vira pendente e traz Justificativa e Prazo de Aprovação. */
-export type PedidoValido = { ok: true; inicio: Date; fim: Date; duracaoMin: number; longo: boolean; prazo: Date | null; justificativa: string | null };
+export type PedidoValido = { ok: true; inicio: Date; fim: Date; duracaoMin: number; longo: boolean; prazo: Date | null; prazoAjuste: string; justificativa: string | null };
 
-/** O momento limite para decidir um pedido pendente: 24h antes do início (o ajuste ao Expediente é de outro ticket). */
-export function prazoDeAprovacao(inicio: Date, cfg: Config): Date {
-  return new Date(inicio.getTime() - cfg.antecedenciaLongoH * 3600_000);
+export type PrazoDeAprovacao = { prazo: Date; ajustado: boolean; motivo: string };
+
+const HORA = 3600_000;
+
+/** O Expediente administrativo de um dia, em instantes; null quando a administração não atende nesse dia. */
+function expedienteDoDia(cfg: Config, dia: string): { abre: number; fecha: number } | null {
+  const janela = cfg.expediente[diaDaSemana(dia)];
+  return janela ? { abre: instanteDe(dia, janela[0]).getTime(), fecha: instanteDe(dia, janela[1]).getTime() } : null;
+}
+
+/**
+ * O Prazo de Aprovação: 24h antes do início. Se esse momento cair fora do Expediente, na última hora dele ou num dia
+ * sem Expediente, passa para 1h antes do fim do próximo Expediente. O prazo nunca passa do início do evento:
+ * quando passaria, vale o último Expediente antes dele. Devolve null quando não há Expediente nenhum para decidir.
+ */
+export function prazoDeAprovacao(inicio: Date, cfg: Config): PrazoDeAprovacao | null {
+  const alvo = inicio.getTime() - cfg.antecedenciaLongoH * HORA;
+  const local = localDe(new Date(alvo));
+  const hoje = expedienteDoDia(cfg, local.dia);
+  if (hoje && alvo >= hoje.abre && alvo < hoje.fecha - HORA) return { prazo: new Date(alvo), ajustado: false, motivo: '' };
+
+  let motivo: string;
+  if (!hoje) motivo = local.diaDaSemana === 0 ? 'domingo, sem Expediente' : 'sem Expediente nesse dia';
+  else motivo = alvo < hoje.abre || alvo >= hoje.fecha ? 'fora do Expediente' : 'na última hora do Expediente';
+
+  let prazo: number | null = null;
+  for (let i = 0; i <= 14 && prazo === null; i++) {
+    const proximo = expedienteDoDia(cfg, somaDias(local.dia, i));
+    if (proximo && proximo.abre > alvo) prazo = proximo.fecha - HORA;
+  }
+  if (prazo !== null && prazo >= inicio.getTime()) {
+    prazo = null;
+    const diaDoInicio = localDe(inicio).dia;
+    for (let k = 0; k <= 14 && prazo === null; k++) {
+      const anterior = expedienteDoDia(cfg, somaDias(diaDoInicio, -k));
+      if (anterior && anterior.fecha - HORA < inicio.getTime()) prazo = anterior.fecha - HORA;
+    }
+    motivo += '; o próximo Expediente já passaria do início, então vale o último antes dele';
+  }
+  return prazo === null ? null : { prazo: new Date(prazo), ajustado: true, motivo };
 }
 export type PedidoRecusado = { ok: false; erro: ErroDePedido; mensagem: string };
 
@@ -123,7 +160,7 @@ export function validarPedido(pedido: Pedido, agora: Date, cfg: Config, contexto
     return no('limite-diario', `O Apto ${contexto.apartamento} já tem um Agendamento em ${diaMes(pedido.dia)}. O Limite diário é de ${cfg.limiteDiario} por Apartamento, somando todos os Moradores${pendente}.`);
   }
   const duracaoMin = fim - ini;
-  if (duracaoMin <= cfg.limiteMin) return { ok: true, inicio, fim: fimInstante, duracaoMin, longo: false, prazo: null, justificativa: null };
+  if (duracaoMin <= cfg.limiteMin) return { ok: true, inicio, fim: fimInstante, duracaoMin, longo: false, prazo: null, prazoAjuste: '', justificativa: null };
 
   // Acima do Limite de três horas: precisa de antecedência e de Justificativa, e fica pendente.
   const limite = duracaoTexto(cfg.limiteMin);
@@ -133,7 +170,12 @@ export function validarPedido(pedido: Pedido, agora: Date, cfg: Config, contexto
   const justificativa = (pedido.justificativa ?? '').trim();
   if (!justificativa) return no('sem-justificativa', `Agendamentos acima de ${limite} pedem uma Justificativa. Explique por que precisa de mais tempo.`);
   if (justificativa.length > MAX_JUSTIFICATIVA) return no('justificativa-longa', `A Justificativa pode ter até ${MAX_JUSTIFICATIVA} caracteres.`);
-  return { ok: true, inicio, fim: fimInstante, duracaoMin, longo: true, prazo: prazoDeAprovacao(inicio, cfg), justificativa };
+  const prazo = prazoDeAprovacao(inicio, cfg);
+  // "Já passou" é estritamente depois: com exatamente 24h de antecedência o prazo é este instante e o pedido ainda vale.
+  if (!prazo || prazo.prazo < agora) {
+    return no('sem-expediente', 'A administração não tem Expediente a tempo de decidir esse pedido antes do evento. Escolha uma data um pouco mais à frente.');
+  }
+  return { ok: true, inicio, fim: fimInstante, duracaoMin, longo: true, prazo: prazo.prazo, prazoAjuste: prazo.ajustado ? prazo.motivo : '', justificativa };
 }
 
 // ---------- Estados ----------

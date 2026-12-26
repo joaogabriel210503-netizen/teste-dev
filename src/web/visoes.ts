@@ -138,7 +138,8 @@ export function telaAgendar(o: { rascunho: Rascunho; erro?: string; apartamento:
     resumo = `<div class="mo-resumo">${icone('check', 20)}<div><strong>${duracaoTexto(duracao)}: confirma na hora</strong><p>Até ${duracaoTexto(cfg.limiteMin)} não precisa de Aprovação.</p></div></div>`;
   } else if (longo) {
     const prazo = diaValido(f.dia) && mi !== null ? prazoDeAprovacao(instanteDe(f.dia, mi), cfg) : null;
-    resumo = `<div class="mo-resumo mo-resumo-longo">${icone('relogio', 20)}<div><strong>${duracaoTexto(duracao)}: acima do Limite de ${duracaoTexto(cfg.limiteMin)}</strong><p>Vira um pedido pendente: os Blocos ficam reservados para você desde o envio e um Aprovador decide.${prazo ? ` Prazo de Aprovação: <b>${dataHoraCurta(prazo)}</b>.` : ''}</p></div></div>`;
+    const textoDoPrazo = prazo ? ` Prazo de Aprovação: <b>${dataHoraCurta(prazo.prazo)}</b>${prazo.ajustado ? ` (ajustado ao Expediente da administração: ${esc(prazo.motivo)})` : ''}.` : '';
+    resumo = `<div class="mo-resumo mo-resumo-longo">${icone('relogio', 20)}<div><strong>${duracaoTexto(duracao)}: acima do Limite de ${duracaoTexto(cfg.limiteMin)}</strong><p>Vira um pedido pendente: os Blocos ficam reservados para você desde o envio e um Aprovador decide.${textoDoPrazo}</p></div></div>`;
   }
   const justificativa = `<div class="campo"><label for="mo-just">Justificativa</label><textarea id="mo-just" name="justificativa" rows="4" maxlength="1000" placeholder="Ex.: aniversário de 10 anos, com 18 crianças">${esc(f.justificativa ?? '')}</textarea><span class="ajuda">Obrigatória acima de ${duracaoTexto(cfg.limiteMin)}. O Aprovador lê antes de decidir.</span></div>`;
   const form = `${o.erro ? `<p class="erro-geral" role="alert">${esc(o.erro)}</p>` : ''}
@@ -206,7 +207,7 @@ export function telaAgendamento(a: DetalheDeAgendamento, o: OpcoesDoDetalhe): st
   let cartoes = '';
   if (a.estado === 'pendente' && a.prazo) {
     cartoes += `<section class="cartao mo-card mo-prazo"><h3>${icone('relogio', 18)}Prazo de Aprovação</h3><p class="mo-prazo-data num">${dataHoraCurta(a.prazo)} <span>${faltaTexto(agora, a.prazo)}</span></p>
-<p>Os Blocos já estão reservados para você. Sem decisão até esse momento, o pedido é tratado como negado e os Blocos voltam a ficar livres.</p></section>`;
+<p>Os Blocos já estão reservados para você. Sem decisão até esse momento, o pedido é tratado como negado e os Blocos voltam a ficar livres.${a.prazoAjuste ? ` O prazo foi ajustado ao Expediente da administração (${esc(a.prazoAjuste)}).` : ''}</p></section>`;
   }
   if (a.justificativa) cartoes += `<section class="cartao mo-card"><h3>Justificativa</h3><p>${esc(a.justificativa)}</p></section>`;
   if (a.decisao) {

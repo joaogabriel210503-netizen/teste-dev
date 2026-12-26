@@ -45,7 +45,7 @@ export async function iniciar() {
     return { ...r, cookie };
   }
 
-  return { pedir, entrar, base, fechar: () => servidor.close(), db };
+  return { pedir, entrar, base, relogio, fechar: () => servidor.close(), db };
 }
 
 /** Grava um Agendamento direto no banco, para preparar cenários que as telas ainda não criam. */

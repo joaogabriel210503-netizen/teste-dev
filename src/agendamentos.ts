@@ -29,8 +29,8 @@ export function agendar(db: Banco, pessoa: Pessoa, papelAtivo: Papel, pedido: Pe
 
   // O estado vem da regra, nunca do formulário: até o Limite de três horas confirma na hora; acima disso fica pendente.
   const agendamento: Agendamento = { id: randomUUID(), moradorId: pessoa.id, apartamento: pessoa.apartamento, inicio: v.inicio, fim: v.fim, estado: v.longo ? 'pendente' : 'confirmado' };
-  db.prepare('INSERT INTO agendamentos (id, morador_id, apartamento, inicio, fim, estado, criado_em, justificativa, prazo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(agendamento.id, agendamento.moradorId, agendamento.apartamento, v.inicio.getTime(), v.fim.getTime(), agendamento.estado, agora.getTime(), v.justificativa, v.prazo ? v.prazo.getTime() : null);
+  db.prepare('INSERT INTO agendamentos (id, morador_id, apartamento, inicio, fim, estado, criado_em, justificativa, prazo, prazo_ajuste) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(agendamento.id, agendamento.moradorId, agendamento.apartamento, v.inicio.getTime(), v.fim.getTime(), agendamento.estado, agora.getTime(), v.justificativa, v.prazo ? v.prazo.getTime() : null, v.prazoAjuste || null);
   return { ok: true, agendamento };
 }
 
@@ -85,23 +85,24 @@ export type DetalheDeAgendamento = Agendamento & {
   moradorNome: string;
   justificativa: string | null;
   prazo: Date | null;
+  prazoAjuste: string | null;
   decisao: { porNome: string; em: Date; observacao: string | null } | null;
 };
 
 /** Um Agendamento só abre para quem mora no mesmo Apartamento. Para o resto, é como se não existisse. */
 export function agendamentoDoApartamento(db: Banco, id: string, pessoa: Pessoa): DetalheDeAgendamento | null {
-  const l = db.prepare(`SELECT a.id, a.morador_id, a.apartamento, a.inicio, a.fim, a.estado, a.justificativa, a.prazo,
+  const l = db.prepare(`SELECT a.id, a.morador_id, a.apartamento, a.inicio, a.fim, a.estado, a.justificativa, a.prazo, a.prazo_ajuste,
       a.decisao_em, a.decisao_obs, p.nome, d.nome AS decisor
     FROM agendamentos a JOIN pessoas p ON p.id = a.morador_id LEFT JOIN pessoas d ON d.id = a.decisao_por WHERE a.id = ?`).get(id) as
     { id: string; morador_id: string; apartamento: string; inicio: number; fim: number; estado: string; justificativa: string | null;
-      prazo: number | null; decisao_em: number | null; decisao_obs: string | null; nome: string; decisor: string | null } | undefined;
+      prazo: number | null; prazo_ajuste: string | null; decisao_em: number | null; decisao_obs: string | null; nome: string; decisor: string | null } | undefined;
   if (!l || !pessoa.apartamento || l.apartamento !== pessoa.apartamento) return null;
   const c = db.prepare(`SELECT p.nome, a.em FROM auditoria a JOIN pessoas p ON p.id = a.pessoa_id
     WHERE a.agendamento_id = ? AND a.tipo = 'cancelamento' ORDER BY a.em DESC LIMIT 1`).get(id) as { nome: string; em: number } | undefined;
   return {
     cancelamento: c ? { porNome: c.nome, em: new Date(c.em) } : null,
     id: l.id, moradorId: l.morador_id, apartamento: l.apartamento, inicio: new Date(l.inicio), fim: new Date(l.fim), estado: l.estado,
-    moradorNome: l.nome, justificativa: l.justificativa, prazo: l.prazo === null ? null : new Date(l.prazo),
+    moradorNome: l.nome, justificativa: l.justificativa, prazo: l.prazo === null ? null : new Date(l.prazo), prazoAjuste: l.prazo_ajuste,
     decisao: l.decisor && l.decisao_em !== null ? { porNome: l.decisor, em: new Date(l.decisao_em), observacao: l.decisao_obs } : null
   };
 }

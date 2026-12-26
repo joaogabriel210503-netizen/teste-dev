@@ -31,6 +31,7 @@ export function abrirBanco(arquivo: string): Banco {
       criado_em INTEGER NOT NULL,
       justificativa TEXT,
       prazo INTEGER,
+      prazo_ajuste TEXT,
       decisao_por TEXT REFERENCES pessoas(id),
       decisao_em INTEGER,
       decisao_obs TEXT
@@ -47,7 +48,7 @@ export function abrirBanco(arquivo: string): Banco {
   `);
   // Bancos criados antes de uma coluna nova ganham a coluna aqui.
   const existentes = (db.prepare('PRAGMA table_info(agendamentos)').all() as { name: string }[]).map((c) => c.name);
-  for (const [coluna, tipo] of [['justificativa', 'TEXT'], ['prazo', 'INTEGER'], ['decisao_por', 'TEXT'], ['decisao_em', 'INTEGER'], ['decisao_obs', 'TEXT']] as const) {
+  for (const [coluna, tipo] of [['justificativa', 'TEXT'], ['prazo', 'INTEGER'], ['prazo_ajuste', 'TEXT'], ['decisao_por', 'TEXT'], ['decisao_em', 'INTEGER'], ['decisao_obs', 'TEXT']] as const) {
     if (!existentes.includes(coluna)) db.exec(`ALTER TABLE agendamentos ADD COLUMN ${coluna} ${tipo}`);
   }
   return db;
