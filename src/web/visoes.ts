@@ -64,9 +64,9 @@ export function telaAgenda(o: { diaEscolhido: string | null; agora: Date; cfg: C
   const dias = diasDaJanela(agora, cfg);
   const hoje = dias[0] as string;
   const dia = o.diaEscolhido && dias.includes(o.diaEscolhido) ? o.diaEscolhido : hoje;
-  const pagina_ = Math.floor(dias.indexOf(dia) / 7);
+  const paginaAtual = Math.floor(dias.indexOf(dia) / 7);
   const ultimaPagina = Math.floor((dias.length - 1) / 7);
-  const semana = dias.slice(pagina_ * 7, pagina_ * 7 + 7);
+  const semana = dias.slice(paginaAtual * 7, paginaAtual * 7 + 7);
   const link = (i: number) => `/morador/agenda?dia=${dias[i * 7]}`;
 
   const chips = semana.map((d) => {
@@ -75,12 +75,12 @@ export function telaAgenda(o: { diaEscolhido: string | null; agora: Date; cfg: C
     return `<a class="mo-dia${d === dia ? ' ativo' : ''}" href="/morador/agenda?dia=${d}"${d === dia ? ' aria-current="date"' : ''} aria-label="${esc(diaExtenso(d))}"><small>${esc(nome)}</small><b class="num">${Number(numero)}</b><i aria-hidden="true"></i></a>`;
   }).join('');
 
-  const anterior = pagina_ === 0
+  const anterior = paginaAtual === 0
     ? `<span class="btn-icone" aria-label="Semana anterior" aria-disabled="true">${icone('voltar')}</span>`
-    : `<a class="btn-icone" href="${link(pagina_ - 1)}" aria-label="Semana anterior">${icone('voltar')}</a>`;
-  const proxima = pagina_ === ultimaPagina
+    : `<a class="btn-icone" href="${link(paginaAtual - 1)}" aria-label="Semana anterior">${icone('voltar')}</a>`;
+  const proxima = paginaAtual === ultimaPagina
     ? `<span class="btn-icone" aria-label="Próxima semana" aria-disabled="true">${icone('avancar')}</span>`
-    : `<a class="btn-icone" href="${link(pagina_ + 1)}" aria-label="Próxima semana">${icone('avancar')}</a>`;
+    : `<a class="btn-icone" href="${link(paginaAtual + 1)}" aria-label="Próxima semana">${icone('avancar')}</a>`;
 
   const blocos = blocosDoDia(dia, agora, cfg);
   const livres = blocos.filter((b) => b.situacao === 'livre').length;

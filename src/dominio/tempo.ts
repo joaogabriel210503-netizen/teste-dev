@@ -7,12 +7,12 @@ const DIAS_CURTOS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 const DIAS_LONGOS = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
 const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 
-const dois = (n: number) => String(n).padStart(2, '0');
+const doisDigitos = (n: number) => String(n).padStart(2, '0');
 
 export function localDe(instante: Date): { dia: string; minutos: number; diaDaSemana: number } {
   const d = new Date(instante.getTime() - DESLOCAMENTO_MS);
   return {
-    dia: `${d.getUTCFullYear()}-${dois(d.getUTCMonth() + 1)}-${dois(d.getUTCDate())}`,
+    dia: `${d.getUTCFullYear()}-${doisDigitos(d.getUTCMonth() + 1)}-${doisDigitos(d.getUTCDate())}`,
     minutos: d.getUTCHours() * 60 + d.getUTCMinutes(),
     diaDaSemana: d.getUTCDay()
   };
@@ -31,7 +31,7 @@ export function instanteDe(dia: string, minutos: number): Date {
 export function somaDias(dia: string, n: number): string {
   const [a, m, d] = partes(dia);
   const t = new Date(Date.UTC(a, m - 1, d) + n * 86_400_000);
-  return `${t.getUTCFullYear()}-${dois(t.getUTCMonth() + 1)}-${dois(t.getUTCDate())}`;
+  return `${t.getUTCFullYear()}-${doisDigitos(t.getUTCMonth() + 1)}-${doisDigitos(t.getUTCDate())}`;
 }
 
 export function diaValido(texto: string): boolean {
@@ -45,7 +45,7 @@ export function diaDaSemana(dia: string): number {
 }
 
 export function hhmm(minutos: number): string {
-  return `${dois(Math.floor(minutos / 60))}:${dois(minutos % 60)}`;
+  return `${doisDigitos(Math.floor(minutos / 60))}:${doisDigitos(minutos % 60)}`;
 }
 
 /** "08:00" vira "8h", "08:30" fica "08:30": como o app fala do Horário de funcionamento. */
@@ -55,7 +55,7 @@ export function horaCurta(minutos: number): string {
 
 export function diaCurto(dia: string): string {
   const [, m, d] = partes(dia);
-  return `${DIAS_CURTOS[diaDaSemana(dia)]} ${dois(d)}/${dois(m)}`;
+  return `${DIAS_CURTOS[diaDaSemana(dia)]} ${doisDigitos(d)}/${doisDigitos(m)}`;
 }
 
 export function diaExtenso(dia: string): string {
@@ -65,5 +65,5 @@ export function diaExtenso(dia: string): string {
 
 export function diaMes(dia: string): string {
   const [, m, d] = partes(dia);
-  return `${dois(d)}/${dois(m)}`;
+  return `${doisDigitos(d)}/${doisDigitos(m)}`;
 }

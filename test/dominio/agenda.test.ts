@@ -64,3 +64,21 @@ describe('Janela de agendamento', () => {
     assert.equal(dentroDaJanela(new Date(limite.getTime() + 1), agora, cfg), false);
   });
 });
+
+describe('Horário de funcionamento', () => {
+  test('antes das 8h de hoje, todos os Blocos de hoje ainda estão livres', () => {
+    const cedo = new Date('2026-12-28T07:59:00-03:00');
+    assert.ok(blocosDoDia('2026-12-28', cedo, cfg).every((b) => b.situacao === 'livre'));
+  });
+
+  test('às 22h em ponto, nenhum Bloco de hoje está livre', () => {
+    const fechada = new Date('2026-12-28T22:00:00-03:00');
+    assert.ok(blocosDoDia('2026-12-28', fechada, cfg).every((b) => b.situacao === 'passou'));
+  });
+
+  test('às 21:30 em ponto, só o último Bloco (21:30) ainda está livre', () => {
+    const ultimo = new Date('2026-12-28T21:30:00-03:00');
+    const livres = blocosDoDia('2026-12-28', ultimo, cfg).filter((b) => b.situacao === 'livre');
+    assert.deepEqual(livres.map((b) => b.rotulo), ['21:30']);
+  });
+});
