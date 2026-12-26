@@ -125,16 +125,20 @@ const SO_O_RESPONSAVEL = 'Só o Morador responsável pode cancelar este Agendame
  * recebem a mesma recusa, para não revelar quais Agendamentos existem.
  */
 export function cancelar(db: Banco, pessoa: Pessoa, papelAtivo: Papel, id: string, agora: Date, cfg: Config): ResultadoDoCancelamento {
-  const l = db.prepare('SELECT morador_id, inicio, fim, estado FROM agendamentos WHERE id = ?').get(id) as
-    { morador_id: string; inicio: number; fim: number; estado: string } | undefined;
-  if (papelAtivo !== 'morador' || !l || l.morador_id !== pessoa.id) return { ok: false, status: 403, mensagem: SO_O_RESPONSAVEL };
+  if (papelAtivo !== 'morador') return { ok: false, status: 403, mensagem: SO_O_RESPONSAVEL };
 
-  const pode = podeCancelar({ estado: l.estado, inicio: new Date(l.inicio), fim: new Date(l.fim) }, agora, cfg);
-  if (!pode.pode) return { ok: false, status: 422, mensagem: pode.motivo };
-
-  db.exec('BEGIN');
+  // O estado é lido dentro da transação e o UPDATE confere que ele não mudou: uma decisão ou expiração no meio não é sobrescrita.
+  db.exec('BEGIN IMMEDIATE');
   try {
-    db.prepare("UPDATE agendamentos SET estado = 'cancelado' WHERE id = ?").run(id);
+    const l = db.prepare('SELECT morador_id, inicio, fim, estado FROM agendamentos WHERE id = ?').get(id) as
+      { morador_id: string; inicio: number; fim: number; estado: string } | undefined;
+    if (!l || l.morador_id !== pessoa.id) { db.exec('ROLLBACK'); return { ok: false, status: 403, mensagem: SO_O_RESPONSAVEL }; }
+
+    const pode = podeCancelar({ estado: l.estado, inicio: new Date(l.inicio), fim: new Date(l.fim) }, agora, cfg);
+    if (!pode.pode) { db.exec('ROLLBACK'); return { ok: false, status: 422, mensagem: pode.motivo }; }
+
+    const mudou = db.prepare("UPDATE agendamentos SET estado = 'cancelado' WHERE id = ? AND estado = ?").run(id, l.estado);
+    if (mudou.changes !== 1) { db.exec('ROLLBACK'); return { ok: false, status: 422, mensagem: 'Este Agendamento já não está ativo.' }; }
     db.prepare("INSERT INTO auditoria (id, tipo, agendamento_id, pessoa_id, em, observacao) VALUES (?, 'cancelamento', ?, ?, ?, '')")
       .run(randomUUID(), id, pessoa.id, agora.getTime());
     db.exec('COMMIT');

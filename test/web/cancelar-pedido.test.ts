@@ -144,3 +144,26 @@ describe('quem pode cancelar e o que não cancela', () => {
     assert.equal((app.db.prepare('SELECT COUNT(*) AS n FROM avisos').get() as { n: number }).n, antes);
   });
 });
+
+describe('o Cancelamento confere o estado dentro da transação', () => {
+  test('um pedido que já foi decidido no meio não é sobrescrito pelo Cancelamento', async () => {
+    app.relogio.agora = instante('2026-12-28T09:00');
+    marina = (await app.entrar('marina@exemplo.com')).cookie;
+    const id = idDe((await pedirLongo('2027-01-15')).local);
+    const { cancelar: cancelarNoServico } = await import('../../src/agendamentos.ts');
+    const pessoa = app.db.prepare("SELECT id, nome, email, apartamento, aprovador FROM pessoas WHERE email = 'marina@exemplo.com'").get() as
+      { id: string; nome: string; email: string; apartamento: string; aprovador: number };
+    // Simula a rotina expirando o pedido entre o clique e a gravação: o estado muda, e o Cancelamento deve recusar.
+    app.db.prepare("UPDATE agendamentos SET estado = 'expirado' WHERE id = ?").run(id);
+    const r = cancelarNoServico(app.db, { ...pessoa, aprovador: false }, 'morador', id, app.relogio.agora, app.config);
+    assert.equal(r.ok, false);
+    assert.equal(estado(id), 'expirado');
+    assert.equal((app.db.prepare("SELECT COUNT(*) AS n FROM auditoria WHERE agendamento_id = ?").get(id) as { n: number }).n, 0, 'nenhuma auditoria de Cancelamento');
+  });
+
+  test('o pedido pendente cujo início já passou, e que a rotina ainda não expirou, mostra o botão como no protótipo', async () => {
+    const id = semear(app.db, { email: 'marina@exemplo.com', inicio: '2026-12-28T07:00:00-03:00', fim: '2026-12-28T08:00:00-03:00', estado: 'pendente', justificativa: 'x', prazo: '2026-12-27T07:00:00-03:00' });
+    const { texto } = await app.pedir(`/morador/agendamentos/${id}`, { cookie: marina });
+    assert.match(texto, /Cancelar pedido<\/a>/);
+  });
+});

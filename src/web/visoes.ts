@@ -198,7 +198,7 @@ export function telaMeus(o: { itens: ItemDeLista[]; visao: 'meus' | 'apto'; apar
   }));
 }
 
-export type OpcoesDoDetalhe = { agora: Date; pessoaId: string; cfg: Config; abrirCancelamento?: boolean; erro?: string; feito?: 'cancelado' | 'pendente'; naoLidos?: number; portariaConfigurada?: boolean };
+export type OpcoesDoDetalhe = { agora: Date; pessoaId: string; cfg: Config; abrirCancelamento?: boolean; erro?: string; feito?: 'cancelado' | 'pendente'; naoLidos?: number };
 
 export function telaAgendamento(a: DetalheDeAgendamento, o: OpcoesDoDetalhe): string {
   const { agora } = o;
@@ -212,7 +212,7 @@ export function telaAgendamento(a: DetalheDeAgendamento, o: OpcoesDoDetalhe): st
   let cartoes = '';
   if (a.estado === 'pendente' && a.prazo) {
     cartoes += `<section class="cartao mo-card mo-prazo"><h3>${icone('relogio', 18)}Prazo de Aprovação</h3><p class="mo-prazo-data num">${dataHoraCurta(a.prazo)} <span>${faltaTexto(agora, a.prazo)}</span></p>
-<p>Os Blocos já estão reservados para você. Sem decisão até esse momento, o pedido é tratado como negado e os Blocos voltam a ficar livres.${a.prazoAjuste ? ` O prazo foi ajustado ao Expediente da administração (${esc(a.prazoAjuste)}).` : ''}</p>${a.moradorId === o.pessoaId && o.portariaConfigurada ? `<a class="btn btn-pequeno btn-primario" href="/morador/avisos?portaria=${esc(a.id)}">${icone('whatsapp', 16)}Falar com a Portaria</a>` : ''}</section>`;
+<p>Os Blocos já estão reservados para você. Sem decisão até esse momento, o pedido é tratado como negado e os Blocos voltam a ficar livres.${a.prazoAjuste ? ` O prazo foi ajustado ao Expediente da administração (${esc(a.prazoAjuste)}).` : ''}</p>${a.moradorId === o.pessoaId && o.cfg.portaria !== '' ? `<a class="btn btn-pequeno btn-primario" href="/morador/avisos?portaria=${esc(a.id)}">${icone('whatsapp', 16)}Falar com a Portaria</a>` : ''}</section>`;
   }
   if (a.justificativa) cartoes += `<section class="cartao mo-card"><h3>Justificativa</h3><p>${esc(a.justificativa)}</p></section>`;
   if (a.decisao) {
@@ -226,8 +226,9 @@ export function telaAgendamento(a: DetalheDeAgendamento, o: OpcoesDoDetalhe): st
   }
 
   const dono = a.moradorId === o.pessoaId;
-  const ativo = ocupa(a.estado) && a.fim > agora;
   const pedido = a.estado === 'pendente';
+  // O pedido pendente cancela até ser decidido ou expirar; os demais, enquanto não terminaram.
+  const ativo = pedido || (ocupa(a.estado) && a.fim > agora);
   const veredito = podeCancelar(a, agora, o.cfg);
   const enderecoDoDetalhe = `/morador/agendamentos/${a.id}`;
   let rodape = '';

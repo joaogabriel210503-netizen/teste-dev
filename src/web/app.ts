@@ -167,7 +167,7 @@ export function criarApp(op: Opcoes): RequestListener {
       if (!a) return responder(res, 403, telaErro(403, 'Você não tem acesso a este Agendamento.'));
       const parametro = url.searchParams.get('feito');
       const feito = parametro === 'cancelado' || parametro === 'pendente' ? parametro : undefined;
-      return responder(res, 200, telaAgendamento(a, { agora: op.agora(), pessoaId: pessoa.id, cfg: config, naoLidos: novos(), portariaConfigurada: config.portaria !== '', abrirCancelamento: url.searchParams.get('cancelar') === '1', feito }));
+      return responder(res, 200, telaAgendamento(a, { agora: op.agora(), pessoaId: pessoa.id, cfg: config, naoLidos: novos(), abrirCancelamento: url.searchParams.get('cancelar') === '1', feito }));
     }
 
     if (caminho === '/morador/avisos' && metodo === 'GET') {
@@ -202,7 +202,7 @@ export function criarApp(op: Opcoes): RequestListener {
       if (r.ok) return redirecionar(res, `/morador/agendamentos/${encodeURIComponent(idDoAgendamento)}?feito=cancelado`);
       const a = r.status === 422 ? agendamentoDoApartamento(db, idDoAgendamento, pessoa) : null;
       if (!a) return responder(res, r.status, telaErro(r.status, r.mensagem));
-      return responder(res, 422, telaAgendamento(a, { agora: op.agora(), pessoaId: pessoa.id, cfg: config, naoLidos: novos(), portariaConfigurada: config.portaria !== '', erro: r.mensagem }));
+      return responder(res, 422, telaAgendamento(a, { agora: op.agora(), pessoaId: pessoa.id, cfg: config, naoLidos: novos(), erro: r.mensagem }));
     }
 
     if (caminho === '/morador/agendar') {
