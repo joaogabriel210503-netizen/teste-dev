@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import type { Banco } from '../banco.ts';
 import type { Config } from '../config.ts';
 import { agendamentoDoApartamento, agendar, cancelar, listarAgendamentos, ocupacoesVisiveis } from '../agendamentos.ts';
-import { aprovar, pedidoParaDecidir, pedidosPendentes } from '../aprovacao.ts';
+import { aprovar, pedidoParaDecidir, pedidosPendentes, recusar } from '../aprovacao.ts';
 import { diaValido, hhmm, localDe, minutosDe } from '../dominio/tempo.ts';
 import { buscarPorEmail, papelInicial, type Pessoa } from '../pessoas.ts';
 import { conferirSenha, HASH_FALSO } from '../senha.ts';
@@ -215,7 +215,8 @@ export function criarApp(op: Opcoes): RequestListener {
       if (papel !== 'aprovador') return redirecionar(res, inicioDe(pessoa));
       const a = pedidoParaDecidir(db, identificador(pedido[1] as string));
       if (!a) return responder(res, 404, telaErro(404, 'Não encontramos esse pedido.'));
-      return responder(res, 200, telaPedido(a, { agora: op.agora(), pendentes: pedidosPendentes(db).length, feito: url.searchParams.get('feito') === 'aprovado' ? 'aprovado' : undefined }));
+      return responder(res, 200, telaPedido(a, { agora: op.agora(), pendentes: pedidosPendentes(db).length, feito: ['aprovado', 'recusado'].includes(url.searchParams.get('feito') ?? '') ? (url.searchParams.get('feito') as 'aprovado' | 'recusado') : undefined,
+        recusa: url.searchParams.get('recusar') === '1' && a.estado === 'pendente' ? { observacao: '' } : undefined }));
     }
 
     const aprovacao = /^\/aprovador\/pedidos\/([^/]+)\/aprovar$/.exec(caminho);
@@ -226,6 +227,21 @@ export function criarApp(op: Opcoes): RequestListener {
       const a = r.status === 422 ? pedidoParaDecidir(db, idDoPedido) : null;
       if (!a) return responder(res, r.status, telaErro(r.status, r.mensagem));
       return responder(res, 422, telaPedido(a, { agora: op.agora(), pendentes: pedidosPendentes(db).length, erro: r.mensagem }));
+    }
+
+    const recusa = /^\/aprovador\/pedidos\/([^/]+)\/recusar$/.exec(caminho);
+    if (recusa && metodo === 'POST') {
+      const corpo = await lerCorpo(req);
+      if (!corpo) return responder(res, 413, telaErro(413, 'Pedido grande demais.'));
+      const idDoPedido = identificador(recusa[1] as string);
+      const observacao = corpo.get('obs') ?? '';
+      const r = recusar(db, pessoa, papel, idDoPedido, observacao, op.agora());
+      if (r.ok) return redirecionar(res, `/aprovador/pedidos/${encodeURIComponent(idDoPedido)}?feito=recusado`);
+      const a = r.status === 422 ? pedidoParaDecidir(db, idDoPedido) : null;
+      if (!a) return responder(res, r.status, telaErro(r.status, r.mensagem));
+      // Faltou ou sobrou observação: a folha continua aberta com o que foi digitado.
+      const reabrir = r.erro === 'sem-observacao' || r.erro === 'observacao-longa';
+      return responder(res, 422, telaPedido(a, { agora: op.agora(), pendentes: pedidosPendentes(db).length, erro: reabrir ? undefined : r.mensagem, recusa: reabrir ? { observacao, erro: r.mensagem } : undefined }));
     }
 
     return responder(res, 404, telaErro(404, 'Não encontramos esta página.'));

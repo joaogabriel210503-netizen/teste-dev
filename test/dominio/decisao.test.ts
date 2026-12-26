@@ -1,6 +1,6 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { podeDecidir } from '../../src/dominio/agenda.ts';
+import { observacaoDaRecusa, podeDecidir } from '../../src/dominio/agenda.ts';
 
 const agora = new Date('2026-12-28T09:00:00-03:00');
 const pedido = (estado: string, prazo: Date | null) => ({ estado, prazo, fim: new Date('2027-01-06T14:00:00-03:00') });
@@ -33,5 +33,22 @@ describe('decidir um pedido pendente', () => {
   test('o estado é conferido antes do prazo', () => {
     const r = podeDecidir(pedido('recusado', new Date(agora.getTime() - 1000)), agora);
     assert.equal(r.pode === false && r.erro, 'ja-decidido');
+  });
+});
+
+describe('observação da recusa', () => {
+  test('uma observação escrita vale, sem os espaços das pontas', () => {
+    assert.deepEqual(observacaoDaRecusa('  Nesse dia a Quadra estará em manutenção.  '), { ok: true, observacao: 'Nesse dia a Quadra estará em manutenção.' });
+  });
+
+  test('vazia, só espaços ou ausente não vale', () => {
+    for (const texto of ['', '   ', '\n\t ', undefined]) {
+      assert.deepEqual(observacaoDaRecusa(texto), { ok: false, erro: 'sem-observacao', motivo: 'Escreva uma observação para o Morador entender o motivo da recusa.' });
+    }
+  });
+
+  test('até 1000 caracteres vale; 1001 não', () => {
+    assert.equal(observacaoDaRecusa('a'.repeat(1000)).ok, true);
+    assert.deepEqual(observacaoDaRecusa('a'.repeat(1001)), { ok: false, erro: 'observacao-longa', motivo: 'A observação pode ter até 1000 caracteres.' });
   });
 });

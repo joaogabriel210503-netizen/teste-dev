@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Banco } from './banco.ts';
 import { detalheDoAgendamento, type DetalheDeAgendamento, type Papel } from './agendamentos.ts';
-import { podeDecidir } from './dominio/agenda.ts';
+import { observacaoDaRecusa, podeDecidir } from './dominio/agenda.ts';
 import { dataHoraCurta } from './dominio/tempo.ts';
 import type { Pessoa } from './pessoas.ts';
 
@@ -23,30 +23,49 @@ export function pedidoParaDecidir(db: Banco, id: string): DetalheDeAgendamento |
   return a && a.justificativa !== null ? a : null;
 }
 
+export type ErroDaDecisao = 'sem-permissao' | 'nao-encontrado' | 'ja-decidido' | 'prazo-vencido' | 'sem-observacao' | 'observacao-longa';
+
 export type ResultadoDaDecisao =
   | { ok: true }
-  | { ok: false; status: 403 | 404 | 422; mensagem: string };
+  | { ok: false; status: 403 | 404 | 422; erro: ErroDaDecisao; mensagem: string };
+
+const recusado = (status: 403 | 404 | 422, erro: ErroDaDecisao, mensagem: string): ResultadoDaDecisao => ({ ok: false, status, erro, mensagem });
+
+type Decisao = { tipo: 'aprovacao' } | { tipo: 'recusa'; observacao: string | undefined };
 
 /**
- * A Aprovação. Quem decide é o Aprovador da sessão, nunca um campo do formulário. Estado, prazo e a conferência de que o
- * pedido ainda está pendente são relidos dentro da transação, então decidir duas vezes não duplica auditoria nem aviso.
+ * Aprovar e recusar são a mesma decisão com desfechos diferentes. Quem decide é o Aprovador da sessão, nunca um campo do
+ * formulário. Estado, prazo e a conferência de que o pedido ainda está pendente são relidos dentro da transação, então
+ * decidir duas vezes não duplica auditoria nem aviso. A autoaprovação (o Aprovador decidindo o pedido que ele mesmo fez)
+ * é permitida, mas fica marcada na auditoria.
  */
-export function aprovar(db: Banco, pessoa: Pessoa, papelAtivo: Papel, id: string, agora: Date): ResultadoDaDecisao {
-  if (papelAtivo !== 'aprovador') return { ok: false, status: 403, mensagem: 'Só um Aprovador pode decidir pedidos.' };
+function decidir(db: Banco, pessoa: Pessoa, papelAtivo: Papel, id: string, agora: Date, decisao: Decisao): ResultadoDaDecisao {
+  if (papelAtivo !== 'aprovador') return recusado(403, 'sem-permissao', 'Só um Aprovador pode decidir pedidos.');
 
   db.exec('BEGIN IMMEDIATE');
   try {
     const pedido = pedidoParaDecidir(db, id);
-    if (!pedido) { db.exec('ROLLBACK'); return { ok: false, status: 404, mensagem: 'Não encontramos esse pedido.' }; }
+    if (!pedido) { db.exec('ROLLBACK'); return recusado(404, 'nao-encontrado', 'Não encontramos esse pedido.'); }
     const veredito = podeDecidir(pedido, agora);
-    if (!veredito.pode) { db.exec('ROLLBACK'); return { ok: false, status: 422, mensagem: veredito.motivo }; }
+    if (!veredito.pode) { db.exec('ROLLBACK'); return recusado(422, veredito.erro, veredito.motivo); }
 
-    db.prepare("UPDATE agendamentos SET estado = 'aprovado', decisao_por = ?, decisao_em = ?, decisao_obs = NULL WHERE id = ?").run(pessoa.id, agora.getTime(), id);
-    // A autoaprovação (o Aprovador decidindo o pedido que ele mesmo fez) é permitida, mas fica marcada na auditoria.
-    db.prepare("INSERT INTO auditoria (id, tipo, agendamento_id, pessoa_id, em, observacao, autoaprovacao) VALUES (?, 'aprovacao', ?, ?, ?, '', ?)")
-      .run(randomUUID(), id, pessoa.id, agora.getTime(), pedido.moradorId === pessoa.id ? 1 : 0);
+    let observacao = '';
+    if (decisao.tipo === 'recusa') {
+      const o = observacaoDaRecusa(decisao.observacao);
+      if (!o.ok) { db.exec('ROLLBACK'); return recusado(422, o.erro, o.motivo); }
+      observacao = o.observacao;
+    }
+    const aprovou = decisao.tipo === 'aprovacao';
+    db.prepare('UPDATE agendamentos SET estado = ?, decisao_por = ?, decisao_em = ?, decisao_obs = ? WHERE id = ?')
+      .run(aprovou ? 'aprovado' : 'recusado', pessoa.id, agora.getTime(), observacao || null, id);
+    db.prepare('INSERT INTO auditoria (id, tipo, agendamento_id, pessoa_id, em, observacao, autoaprovacao) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(randomUUID(), decisao.tipo, id, pessoa.id, agora.getTime(), observacao, pedido.moradorId === pessoa.id ? 1 : 0);
+    const quando = dataHoraCurta(pedido.inicio);
+    const aviso = aprovou
+      ? { tipo: 'aprovado', titulo: 'Pedido aprovado', texto: `Seu pedido de ${quando} foi aprovado por ${pessoa.nome}.` }
+      : { tipo: 'recusado', titulo: 'Pedido recusado', texto: `Seu pedido de ${quando} foi recusado por ${pessoa.nome}. Veja a observação.` };
     db.prepare('INSERT INTO avisos (id, pessoa_id, agendamento_id, tipo, titulo, texto, lido, criado_em) VALUES (?, ?, ?, ?, ?, ?, 0, ?)')
-      .run(randomUUID(), pedido.moradorId, id, 'aprovado', 'Pedido aprovado', `Seu pedido de ${dataHoraCurta(pedido.inicio)} foi aprovado por ${pessoa.nome}.`, agora.getTime());
+      .run(randomUUID(), pedido.moradorId, id, aviso.tipo, aviso.titulo, aviso.texto, agora.getTime());
     db.exec('COMMIT');
   } catch (erro) {
     db.exec('ROLLBACK');
@@ -54,3 +73,9 @@ export function aprovar(db: Banco, pessoa: Pessoa, papelAtivo: Papel, id: string
   }
   return { ok: true };
 }
+
+export const aprovar = (db: Banco, pessoa: Pessoa, papelAtivo: Papel, id: string, agora: Date): ResultadoDaDecisao =>
+  decidir(db, pessoa, papelAtivo, id, agora, { tipo: 'aprovacao' });
+
+export const recusar = (db: Banco, pessoa: Pessoa, papelAtivo: Papel, id: string, observacao: string | undefined, agora: Date): ResultadoDaDecisao =>
+  decidir(db, pessoa, papelAtivo, id, agora, { tipo: 'recusa', observacao });

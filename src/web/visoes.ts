@@ -273,7 +273,7 @@ export function telaPendentes(o: { fila: PedidoNaFila[]; agora: Date }): string 
   }));
 }
 
-export function telaPedido(a: DetalheDeAgendamento, o: { agora: Date; pendentes: number; erro?: string; feito?: 'aprovado' }): string {
+export function telaPedido(a: DetalheDeAgendamento, o: { agora: Date; pendentes: number; erro?: string; feito?: 'aprovado' | 'recusado'; recusa?: { observacao: string; erro?: string } }): string {
   const l = localDe(a.inicio);
   const minutos = Math.round((a.fim.getTime() - a.inicio.getTime()) / 60000);
   const pendente = a.estado === 'pendente';
@@ -288,12 +288,21 @@ export function telaPedido(a: DetalheDeAgendamento, o: { agora: Date; pendentes:
   if (a.decisao) {
     cartoes += `<section class="cartao mo-card"><h3>${a.estado === 'recusado' ? 'Recusado' : 'Aprovado'} por ${esc(a.decisao.porNome)}</h3><p class="mo-pequeno">${dataHoraCurta(a.decisao.em)}</p>${a.decisao.observacao ? `<blockquote class="mo-citacao">${esc(a.decisao.observacao)}</blockquote>` : ''}</section>`;
   }
+  const endereco = `/aprovador/pedidos/${esc(a.id)}`;
   const avisos = (o.feito === 'aprovado' ? '<p class="alerta-ok" role="status">Pedido aprovado. O Morador recebe o aviso no app.</p>' : '')
+    + (o.feito === 'recusado' ? '<p class="alerta-ok" role="status">Pedido recusado. O Morador vê a sua observação.</p>' : '')
     + (o.erro ? `<p class="erro-geral" role="alert">${esc(o.erro)}</p>` : '');
   const rodape = pendente
-    ? `<form method="post" action="/aprovador/pedidos/${esc(a.id)}/aprovar"><button type="submit" class="btn btn-primario btn-grande btn-bloco">${icone('check', 18)}Aprovar pedido</button></form>`
+    ? `<form method="post" action="${endereco}/aprovar"><button type="submit" class="btn btn-primario btn-grande btn-bloco">${icone('check', 18)}Aprovar pedido</button></form><a class="btn btn-grande btn-bloco" href="${endereco}?recusar=1">Recusar com observação</a>`
     : undefined;
-  return pagina('Pedido', appCelular({ titulo: 'Pedido', conteudo: avisos + ficha + cartoes, rodape, abas: abasDoAprovador(null, o.pendentes), voltar: '/aprovador/pendentes' }));
+  const folha = o.recusa && pendente
+    ? `<div class="folha-fundo" role="dialog" aria-modal="true" aria-label="Recusar pedido"><a class="folha-fora" href="${endereco}" aria-label="Fechar"></a>
+<div class="folha"><span class="folha-alca" aria-hidden="true"></span><h2>Recusar pedido</h2>
+<form method="post" action="${endereco}/recusar"><p>${esc(a.moradorNome.split(' ')[0])} vai ver esta observação. Explique o motivo.</p>${o.recusa.erro ? `<p class="erro-geral" role="alert">${esc(o.recusa.erro)}</p>` : ''}
+<div class="campo"><label for="ap-obs">Observação para o Morador</label><textarea id="ap-obs" name="obs" rows="5" maxlength="1000" placeholder="Ex.: Nesse dia a Quadra estará em manutenção.">${esc(o.recusa.observacao)}</textarea></div>
+<button class="btn btn-perigo btn-grande btn-bloco" type="submit">Recusar pedido</button></form></div></div>`
+    : '';
+  return pagina('Pedido', appCelular({ titulo: 'Pedido', conteudo: avisos + ficha + cartoes + folha, rodape, abas: abasDoAprovador(null, o.pendentes), voltar: '/aprovador/pendentes' }));
 }
 
 export function telaConta(pessoa: Pessoa, abas: Aba[]): string {

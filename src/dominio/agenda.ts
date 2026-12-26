@@ -224,3 +224,17 @@ export function podeDecidir(a: { estado: string; prazo: Date | null }, agora: Da
   if (a.prazo && a.prazo <= agora) return { pode: false, erro: 'prazo-vencido', motivo: 'O Prazo de Aprovação já passou. O pedido é tratado como negado.' };
   return { pode: true };
 }
+
+const MAX_OBSERVACAO = 1000;
+
+export type ObservacaoDaRecusa =
+  | { ok: true; observacao: string }
+  | { ok: false; erro: 'sem-observacao' | 'observacao-longa'; motivo: string };
+
+/** A recusa pede uma observação para o Morador entender o motivo. Só espaços conta como vazia. */
+export function observacaoDaRecusa(texto: string | undefined): ObservacaoDaRecusa {
+  const observacao = (texto ?? '').trim();
+  if (!observacao) return { ok: false, erro: 'sem-observacao', motivo: 'Escreva uma observação para o Morador entender o motivo da recusa.' };
+  if (observacao.length > MAX_OBSERVACAO) return { ok: false, erro: 'observacao-longa', motivo: `A observação pode ter até ${MAX_OBSERVACAO} caracteres.` };
+  return { ok: true, observacao };
+}
