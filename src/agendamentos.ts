@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Banco } from './banco.ts';
 import type { Config } from './config.ts';
-import { validarPedido, type Agendado, type ErroDePedido, type Pedido, type Periodo } from './dominio/agenda.ts';
+import { ESTADOS_QUE_OCUPAM, validarPedido, type Agendado, type ErroDePedido, type Pedido, type Periodo } from './dominio/agenda.ts';
 import { instanteDe, somaDias } from './dominio/tempo.ts';
 import type { Pessoa } from './pessoas.ts';
 
@@ -16,8 +16,8 @@ export type Resultado =
   | { ok: true; agendamento: Agendamento }
   | { ok: false; status: 403 | 422; erro: ErroDePedido | 'sem-permissao'; mensagem: string };
 
-/** Estados que ocupam Blocos: confirmado, pendente e aprovado. */
-const OCUPAM = "('confirmado', 'pendente', 'aprovado')";
+/** Os estados que ocupam Blocos, em SQL: a lista vem do domínio (constantes, nunca texto de fora). */
+const OCUPAM = `(${ESTADOS_QUE_OCUPAM.map((e) => `'${e}'`).join(', ')})`;
 
 export function agendar(db: Banco, pessoa: Pessoa, papelAtivo: Papel, pedido: Pedido, agora: Date, cfg: Config): Resultado {
   // A permissão vem do papel ativo da sessão e da pessoa gravada, nunca do que o formulário diz.

@@ -183,6 +183,13 @@ describe('Limite diário', () => {
     assert.ok(segundo(doApto('confirmado', { dia: '2026-12-28' })).ok);
   });
 
+  test('o dia do Agendamento é o dia do Condomínio (UTC-3), não o dia em UTC', () => {
+    // 29/12 às 23:30 em UTC-3 já é 30/12 às 02:30 em UTC: continua sendo dia 29.
+    const tarde = [{ apartamento: '304', inicio: new Date('2026-12-29T23:30:00-03:00'), fim: new Date('2026-12-30T00:30:00-03:00'), estado: 'confirmado' }];
+    assert.equal(recusa(segundo(tarde)).erro, 'limite-diario');
+    assert.ok(validarPedido({ dia: '2026-12-30', ini: '15:00', fim: '16:00' }, agora, cfg, { apartamento: '304', agendamentos: tarde }).ok);
+  });
+
   test('o Limite diário vem da configuração', () => {
     const dois = { ...cfg, limiteDiario: 2 };
     assert.ok(segundo(doApto('confirmado'), dois).ok);

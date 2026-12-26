@@ -11,7 +11,7 @@ export type Periodo = { inicio: Date; fim: Date };
 /** Um Agendamento já feito, em qualquer estado. */
 export type Agendado = Periodo & { apartamento: string; estado: string };
 
-const ESTADOS_QUE_OCUPAM = ['confirmado', 'pendente', 'aprovado'];
+export const ESTADOS_QUE_OCUPAM = ['confirmado', 'pendente', 'aprovado'];
 
 /** Só confirmado, pendente e aprovado ocupam Blocos e contam no Limite diário. */
 export function ocupa(estado: string): boolean {
