@@ -3,6 +3,8 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { Papel } from './agendamentos.ts';
 import type { Banco } from './banco.ts';
 import type { Config } from './config.ts';
+import type { Pagina } from './dominio/paginacao.ts';
+import { paginar } from './paginacao.ts';
 import { conviteVenceu, emailDoConvite, validarCadastro, validarSenhaNova, vencimentoDoConvite } from './dominio/cadastro.ts';
 import type { EnviarEmail } from './email.ts';
 import { buscarPorId, criarPessoaConvidada, type Pessoa } from './pessoas.ts';
@@ -124,14 +126,27 @@ export function aceitarConvite(db: Banco, token: string, senha: string, confirma
 
 export type PessoaDaLista = Pessoa & { entrou: boolean; convite: 'pendente' | 'vencido' | null };
 
-/** Quem está cadastrado, com o estado do convite. Nunca devolve o token nem o hash dele. */
-export function listarPessoas(db: Banco, agora: Date): PessoaDaLista[] {
-  const linhas = db.prepare(`SELECT p.id, p.nome, p.email, p.apartamento, p.aprovador, p.senha_hash, c.expira_em
-    FROM pessoas p LEFT JOIN convites c ON c.pessoa_id = p.id AND c.usado_em IS NULL`).all() as
-    { id: string; nome: string; email: string; apartamento: string | null; aprovador: number; senha_hash: string; expira_em: number | null }[];
-  return linhas.map((l) => {
-    const entrou = l.senha_hash !== SEM_SENHA;
-    const convite = entrou ? null : l.expira_em !== null && !conviteVenceu(new Date(l.expira_em), agora) ? 'pendente' : 'vencido';
-    return { id: l.id, nome: l.nome, email: l.email, apartamento: l.apartamento, aprovador: l.aprovador === 1, entrou, convite };
+type LinhaDaPessoa = { id: string; nome: string; email: string; apartamento: string | null; aprovador: number; senha_hash: string; expira_em: number | null };
+
+const COLUNAS_DA_PESSOA = 'p.id, p.nome, p.email, p.apartamento, p.aprovador, p.senha_hash, c.expira_em';
+const PESSOAS_COM_CONVITE = 'pessoas p LEFT JOIN convites c ON c.pessoa_id = p.id AND c.usado_em IS NULL';
+
+const dePessoaDaLista = (agora: Date) => (l: LinhaDaPessoa): PessoaDaLista => {
+  const entrou = l.senha_hash !== SEM_SENHA;
+  const convite = entrou ? null : l.expira_em !== null && !conviteVenceu(new Date(l.expira_em), agora) ? 'pendente' : 'vencido';
+  return { id: l.id, nome: l.nome, email: l.email, apartamento: l.apartamento, aprovador: l.aprovador === 1, entrou, convite };
+};
+
+/** Quem está cadastrado, com o estado do convite: Aprovadores primeiro, depois por Apartamento. Uma página por vez. Nunca devolve o token nem o hash dele. */
+export function listarPessoas(db: Banco, agora: Date, pedida: number): Pagina<PessoaDaLista> {
+  return paginar<LinhaDaPessoa, PessoaDaLista>(db, {
+    colunas: COLUNAS_DA_PESSOA, de: PESSOAS_COM_CONVITE,
+    ordem: 'p.aprovador DESC, CAST(p.apartamento AS INTEGER), p.apartamento, p.nome, p.id', parametros: [], pedida, mapear: dePessoaDaLista(agora)
   });
+}
+
+/** Uma pessoa pelo identificador, em qualquer página da lista. */
+export function buscarPessoaDaLista(db: Banco, id: string, agora: Date): PessoaDaLista | null {
+  const l = db.prepare(`SELECT ${COLUNAS_DA_PESSOA} FROM ${PESSOAS_COM_CONVITE} WHERE p.id = ?`).get(id) as LinhaDaPessoa | undefined;
+  return l ? dePessoaDaLista(agora)(l) : null;
 }

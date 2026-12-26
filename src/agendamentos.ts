@@ -5,6 +5,8 @@ import type { Banco } from './banco.ts';
 import type { Config } from './config.ts';
 import { ESTADOS_QUE_OCUPAM, podeCancelar, validarPedido, type Agendado, type ErroDePedido, type Pedido, type Periodo } from './dominio/agenda.ts';
 import { instanteDe, somaDias } from './dominio/tempo.ts';
+import type { Pagina } from './dominio/paginacao.ts';
+import { paginar } from './paginacao.ts';
 import type { Pessoa } from './pessoas.ts';
 
 export type Papel = 'morador' | 'aprovador' | null;
@@ -71,16 +73,19 @@ export function ocupacoesVisiveis(db: Banco, dia: string, pessoa: Pessoa): Ocupa
 const primeiroNome = (nome: string) => nome.split(' ')[0] ?? nome;
 
 /** Os Agendamentos do Morador ("meus") ou de todo o Apartamento ("apto"). Nunca traz os de outro Apartamento. */
-export function listarAgendamentos(db: Banco, pessoa: Pessoa, visao: 'meus' | 'apto'): ItemDeLista[] {
+/** Os Agendamentos de quem pergunta (ou do Apartamento dele), do mais recente para o mais antigo, uma página por vez. */
+export function listarAgendamentos(db: Banco, pessoa: Pessoa, visao: 'meus' | 'apto', pedida: number): Pagina<ItemDeLista> {
   const filtro = visao === 'apto' ? 'a.apartamento = ?' : 'a.morador_id = ?';
   const valor = visao === 'apto' ? pessoa.apartamento : pessoa.id;
-  const linhas = db.prepare(`SELECT a.id, a.morador_id, a.inicio, a.fim, a.estado, a.prazo, p.nome
-    FROM agendamentos a JOIN pessoas p ON p.id = a.morador_id WHERE ${filtro}`).all(valor ?? '') as
-    { id: string; morador_id: string; inicio: number; fim: number; estado: string; prazo: number | null; nome: string }[];
-  return linhas.map((l) => ({
-    id: l.id, inicio: new Date(l.inicio), fim: new Date(l.fim), estado: l.estado,
-    prazo: l.prazo === null ? null : new Date(l.prazo), responsavel: primeiroNome(l.nome), meu: l.morador_id === pessoa.id
-  }));
+  return paginar<{ id: string; morador_id: string; inicio: number; fim: number; estado: string; prazo: number | null; nome: string }, ItemDeLista>(db, {
+    colunas: 'a.id, a.morador_id, a.inicio, a.fim, a.estado, a.prazo, p.nome',
+    de: `agendamentos a JOIN pessoas p ON p.id = a.morador_id WHERE ${filtro}`,
+    ordem: 'a.inicio DESC, a.id', parametros: [valor ?? ''], pedida,
+    mapear: (l) => ({
+      id: l.id, inicio: new Date(l.inicio), fim: new Date(l.fim), estado: l.estado,
+      prazo: l.prazo === null ? null : new Date(l.prazo), responsavel: primeiroNome(l.nome), meu: l.morador_id === pessoa.id
+    })
+  });
 }
 
 export type DetalheDeAgendamento = Agendamento & {

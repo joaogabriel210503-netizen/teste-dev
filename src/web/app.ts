@@ -8,11 +8,12 @@ import type { Config } from '../config.ts';
 import { agendamentoDoApartamento, agendar, cancelar, listarAgendamentos, ocupacoesVisiveis } from '../agendamentos.ts';
 import { abrirAviso, avisosDoMorador, lerTodos, naoLidos, pedidoParaPortaria } from '../avisos.ts';
 import { linkDaPortaria, telefoneDaPortaria } from '../dominio/avisos.ts';
-import { aceitarConvite, cadastrarMorador, CONVITE_INVALIDO, enviarConvite, listarPessoas, pessoaDoConvite, reenviarConvite } from '../convites.ts';
+import { aceitarConvite, buscarPessoaDaLista, cadastrarMorador, CONVITE_INVALIDO, enviarConvite, listarPessoas, pessoaDoConvite, reenviarConvite } from '../convites.ts';
 import type { EnviarEmail } from '../email.ts';
 import { criarLimitador, LIMITES_PADRAO, type Limites, type Veredito } from '../limitador.ts';
 import { definirAprovador } from '../papeis.ts';
-import { aprovar, pedidoParaDecidir, pedidosPendentes, recusar, registroDeDecisoes } from '../aprovacao.ts';
+import { aprovar, contarPendentes, pedidoParaDecidir, pedidosPendentes, recusar, registroDeDecisoes } from '../aprovacao.ts';
+import { paginaPedida } from '../dominio/paginacao.ts';
 import { diaValido, hhmm, localDe, minutosDe } from '../dominio/tempo.ts';
 import { buscarPorEmail, normalizarEmail, papeisDe, papelInicial, type PapelDoApp, type Pessoa } from '../pessoas.ts';
 import { conferirSenha, HASH_FALSO, SEM_SENHA } from '../senha.ts';
@@ -134,6 +135,8 @@ export function criarApp(op: Opcoes): RequestListener {
     const url = new URL(req.url ?? '/', 'http://localhost');
     const caminho = url.pathname;
     const metodo = req.method ?? 'GET';
+    // Das listas, o pedido só diz a página. O tamanho dela é do servidor.
+    const pedida = paginaPedida(url.searchParams.get('pagina'));
 
     if (metodo === 'GET' || metodo === 'HEAD') {
       const arquivo = estaticos.get(caminho);
@@ -233,7 +236,7 @@ export function criarApp(op: Opcoes): RequestListener {
     }
 
     if (caminho === '/conta' && metodo === 'GET') {
-      return responder(res, 200, telaConta(pessoa, papel === 'morador' ? abasDoMorador(null, novos()) : abasDoAprovador(null, pedidosPendentes(db).length)));
+      return responder(res, 200, telaConta(pessoa, papel === 'morador' ? abasDoMorador(null, novos()) : abasDoAprovador(null, contarPendentes(db))));
     }
 
     if (caminho === '/morador/agenda' && metodo === 'GET') {
@@ -248,7 +251,7 @@ export function criarApp(op: Opcoes): RequestListener {
     if (caminho === '/morador/meus' && metodo === 'GET') {
       if (papel !== 'morador' || !pessoa.apartamento) return redirecionar(res, inicioDe(pessoa, papel));
       const visao = url.searchParams.get('visao') === 'apto' ? 'apto' : 'meus';
-      return responder(res, 200, telaMeus({ itens: listarAgendamentos(db, pessoa, visao), visao, apartamento: pessoa.apartamento, agora: op.agora(), naoLidos: novos() }));
+      return responder(res, 200, telaMeus({ itens: listarAgendamentos(db, pessoa, visao, pedida), visao, apartamento: pessoa.apartamento, agora: op.agora(), naoLidos: novos() }));
     }
 
     const detalhe = /^\/morador\/agendamentos\/([^/]+)$/.exec(caminho);
@@ -268,7 +271,7 @@ export function criarApp(op: Opcoes): RequestListener {
       const pedidoDaFolha = pedidoParaPortaria(db, pessoa, url.searchParams.get('portaria') ?? '');
       const link = pedidoDaFolha ? linkDaPortaria(pedidoDaFolha, config.portaria) : null;
       return responder(res, 200, telaAvisos({
-        avisos: avisosDoMorador(db, pessoa.id), naoLidos: novos(), portariaConfigurada: config.portaria !== '',
+        avisos: avisosDoMorador(db, pessoa.id, pedida), naoLidos: novos(), portariaConfigurada: config.portaria !== '',
         folha: link ? { ...link, telefone: telefoneDaPortaria(config.portaria) } : undefined
       }));
     }
@@ -326,21 +329,20 @@ export function criarApp(op: Opcoes): RequestListener {
 
     if (caminho === '/aprovador/pendentes' && metodo === 'GET') {
       if (papel !== 'aprovador') return redirecionar(res, inicioDe(pessoa, papel));
-      const fila = pedidosPendentes(db);
-      return responder(res, 200, telaPendentes({ fila, agora: op.agora() }));
+      return responder(res, 200, telaPendentes({ fila: pedidosPendentes(db, pedida), agora: op.agora() }));
     }
 
     if (caminho === '/aprovador/decisoes' && metodo === 'GET') {
       if (papel !== 'aprovador') return redirecionar(res, inicioDe(pessoa, papel));
-      return responder(res, 200, telaDecisoes({ registros: registroDeDecisoes(db), pendentes: pedidosPendentes(db).length }));
+      return responder(res, 200, telaDecisoes({ registros: registroDeDecisoes(db, pedida), pendentes: contarPendentes(db) }));
     }
 
     const moradores = (extra: { feito?: Parameters<typeof telaMoradores>[0]['feito']; folha?: Parameters<typeof telaMoradores>[0]['folha'] }) =>
-      telaMoradores({ pessoas: listarPessoas(db, op.agora()), pendentes: pedidosPendentes(db).length, euId: pessoa.id, ...extra });
+      telaMoradores({ pessoas: listarPessoas(db, op.agora(), pedida), pendentes: contarPendentes(db), euId: pessoa.id, ...extra });
 
     if (caminho === '/aprovador/moradores' && metodo === 'GET') {
       if (papel !== 'aprovador') return redirecionar(res, inicioDe(pessoa, papel));
-      const escolhida = listarPessoas(db, op.agora()).find((p) => p.id === url.searchParams.get('pessoa'));
+      const escolhida = buscarPessoaDaLista(db, url.searchParams.get('pessoa') ?? '', op.agora());
       const parametro = url.searchParams.get('feito');
       return responder(res, 200, moradores({
         feito: ehFeitoDeMoradores(parametro) ? parametro : undefined,
@@ -371,7 +373,7 @@ export function criarApp(op: Opcoes): RequestListener {
       const alvoId = identificador(mudancaDePapel[1] as string);
       const r = definirAprovador(db, pessoa, papel, alvoId, mudancaDePapel[2] === 'dar', op.agora());
       if (r.ok) return redirecionar(res, `/aprovador/moradores?feito=${mudancaDePapel[2] === 'dar' ? 'papel-dado' : 'papel-tirado'}`);
-      const alvo = r.status === 422 ? listarPessoas(db, op.agora()).find((p) => p.id === alvoId) : undefined;
+      const alvo = r.status === 422 ? buscarPessoaDaLista(db, alvoId, op.agora()) : null;
       if (!alvo) return responder(res, r.status, telaErro(r.status, r.mensagem));
       return responder(res, 422, moradores({ folha: { tipo: 'pessoa', pessoa: alvo, erro: r.mensagem } }));
     }
@@ -396,7 +398,7 @@ export function criarApp(op: Opcoes): RequestListener {
       if (papel !== 'aprovador') return redirecionar(res, inicioDe(pessoa, papel));
       const a = pedidoParaDecidir(db, identificador(pedido[1] as string));
       if (!a) return responder(res, 404, telaErro(404, 'Não encontramos esse pedido.'));
-      return responder(res, 200, telaPedido(a, { agora: op.agora(), pendentes: pedidosPendentes(db).length, feito: ['aprovado', 'recusado'].includes(url.searchParams.get('feito') ?? '') ? (url.searchParams.get('feito') as 'aprovado' | 'recusado') : undefined,
+      return responder(res, 200, telaPedido(a, { agora: op.agora(), pendentes: contarPendentes(db), feito: ['aprovado', 'recusado'].includes(url.searchParams.get('feito') ?? '') ? (url.searchParams.get('feito') as 'aprovado' | 'recusado') : undefined,
         recusa: url.searchParams.get('recusar') === '1' && a.estado === 'pendente' ? { observacao: '' } : undefined }));
     }
 
@@ -407,7 +409,7 @@ export function criarApp(op: Opcoes): RequestListener {
       if (r.ok) return redirecionar(res, `/aprovador/pedidos/${encodeURIComponent(idDoPedido)}?feito=aprovado`);
       const a = r.status === 422 ? pedidoParaDecidir(db, idDoPedido) : null;
       if (!a) return responder(res, r.status, telaErro(r.status, r.mensagem));
-      return responder(res, 422, telaPedido(a, { agora: op.agora(), pendentes: pedidosPendentes(db).length, erro: r.mensagem }));
+      return responder(res, 422, telaPedido(a, { agora: op.agora(), pendentes: contarPendentes(db), erro: r.mensagem }));
     }
 
     const recusa = /^\/aprovador\/pedidos\/([^/]+)\/recusar$/.exec(caminho);
@@ -422,7 +424,7 @@ export function criarApp(op: Opcoes): RequestListener {
       if (!a) return responder(res, r.status, telaErro(r.status, r.mensagem));
       // Faltou observação: a folha continua aberta com o que foi digitado.
       const reabrir = r.erro === 'sem-observacao';
-      return responder(res, 422, telaPedido(a, { agora: op.agora(), pendentes: pedidosPendentes(db).length, erro: reabrir ? undefined : r.mensagem, recusa: reabrir ? { observacao, erro: r.mensagem } : undefined }));
+      return responder(res, 422, telaPedido(a, { agora: op.agora(), pendentes: contarPendentes(db), erro: reabrir ? undefined : r.mensagem, recusa: reabrir ? { observacao, erro: r.mensagem } : undefined }));
     }
 
     return responder(res, 404, telaErro(404, 'Não encontramos esta página.'));

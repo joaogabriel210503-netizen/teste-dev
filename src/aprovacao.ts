@@ -3,18 +3,27 @@ import { randomUUID } from 'node:crypto';
 import type { Banco } from './banco.ts';
 import { detalheDoAgendamento, type DetalheDeAgendamento, type Papel } from './agendamentos.ts';
 import { observacaoDaRecusa, podeDecidir } from './dominio/agenda.ts';
+import type { Pagina } from './dominio/paginacao.ts';
 import { dataHoraCurta } from './dominio/tempo.ts';
+import { paginar } from './paginacao.ts';
 import type { Pessoa } from './pessoas.ts';
 
 export type PedidoNaFila = { id: string; inicio: Date; fim: Date; prazo: Date; moradorNome: string; apartamento: string; justificativa: string };
 
-/** Os pedidos pendentes, do prazo mais curto para o mais longo. */
-export function pedidosPendentes(db: Banco): PedidoNaFila[] {
-  const linhas = db.prepare(`SELECT a.id, a.inicio, a.fim, a.prazo, a.apartamento, a.justificativa, p.nome
-    FROM agendamentos a JOIN pessoas p ON p.id = a.morador_id
-    WHERE a.estado = 'pendente' AND a.justificativa IS NOT NULL ORDER BY a.prazo, a.inicio`).all() as
-    { id: string; inicio: number; fim: number; prazo: number; apartamento: string; justificativa: string; nome: string }[];
-  return linhas.map((l) => ({ id: l.id, inicio: new Date(l.inicio), fim: new Date(l.fim), prazo: new Date(l.prazo), moradorNome: l.nome, apartamento: l.apartamento, justificativa: l.justificativa }));
+const SO_PENDENTES = "agendamentos a JOIN pessoas p ON p.id = a.morador_id WHERE a.estado = 'pendente' AND a.justificativa IS NOT NULL";
+
+/** Os pedidos pendentes, do prazo mais curto para o mais longo, uma página por vez. */
+export function pedidosPendentes(db: Banco, pedida: number): Pagina<PedidoNaFila> {
+  return paginar<{ id: string; inicio: number; fim: number; prazo: number; apartamento: string; justificativa: string; nome: string }, PedidoNaFila>(db, {
+    colunas: 'a.id, a.inicio, a.fim, a.prazo, a.apartamento, a.justificativa, p.nome', de: SO_PENDENTES,
+    ordem: 'a.prazo, a.inicio, a.id', parametros: [], pedida,
+    mapear: (l) => ({ id: l.id, inicio: new Date(l.inicio), fim: new Date(l.fim), prazo: new Date(l.prazo), moradorNome: l.nome, apartamento: l.apartamento, justificativa: l.justificativa })
+  });
+}
+
+/** Quantos pedidos esperam decisão, no total: é o número do selo da aba, e não depende da página. */
+export function contarPendentes(db: Banco): number {
+  return (db.prepare(`SELECT COUNT(*) AS n FROM ${SO_PENDENTES}`).get() as { n: number }).n;
 }
 
 /** Só Agendamentos acima do Limite de três horas passam por Aprovação, e são eles que têm Justificativa. */
@@ -28,17 +37,17 @@ export type RegistroDeDecisao = {
   porNome: string; inicio: Date; fim: Date; moradorNome: string; apartamento: string;
 };
 
-/** O rastro de quem aprovou, recusou e cancelou, do mais recente para o mais antigo. */
-export function registroDeDecisoes(db: Banco): RegistroDeDecisao[] {
-  const linhas = db.prepare(`SELECT u.tipo, u.agendamento_id, u.em, u.observacao, u.autoaprovacao, por.nome AS por_nome,
-      a.inicio, a.fim, a.apartamento, mor.nome AS morador_nome
-    FROM auditoria u JOIN agendamentos a ON a.id = u.agendamento_id JOIN pessoas por ON por.id = u.pessoa_id JOIN pessoas mor ON mor.id = a.morador_id
-    ORDER BY u.em DESC, u.rowid DESC`).all() as
-    { tipo: RegistroDeDecisao['tipo']; agendamento_id: string; em: number; observacao: string; autoaprovacao: number; por_nome: string; inicio: number; fim: number; apartamento: string; morador_nome: string }[];
-  return linhas.map((l) => ({
-    tipo: l.tipo, agendamentoId: l.agendamento_id, em: new Date(l.em), observacao: l.observacao, autoaprovacao: l.autoaprovacao === 1,
-    porNome: l.por_nome, inicio: new Date(l.inicio), fim: new Date(l.fim), moradorNome: l.morador_nome, apartamento: l.apartamento
-  }));
+/** O rastro de quem aprovou, recusou e cancelou, do mais recente para o mais antigo, uma página por vez. */
+export function registroDeDecisoes(db: Banco, pedida: number): Pagina<RegistroDeDecisao> {
+  return paginar<{ tipo: RegistroDeDecisao['tipo']; agendamento_id: string; em: number; observacao: string; autoaprovacao: number; por_nome: string; inicio: number; fim: number; apartamento: string; morador_nome: string }, RegistroDeDecisao>(db, {
+    colunas: 'u.tipo, u.agendamento_id, u.em, u.observacao, u.autoaprovacao, por.nome AS por_nome, a.inicio, a.fim, a.apartamento, mor.nome AS morador_nome',
+    de: 'auditoria u JOIN agendamentos a ON a.id = u.agendamento_id JOIN pessoas por ON por.id = u.pessoa_id JOIN pessoas mor ON mor.id = a.morador_id',
+    ordem: 'u.em DESC, u.rowid DESC', parametros: [], pedida,
+    mapear: (l) => ({
+      tipo: l.tipo, agendamentoId: l.agendamento_id, em: new Date(l.em), observacao: l.observacao, autoaprovacao: l.autoaprovacao === 1,
+      porNome: l.por_nome, inicio: new Date(l.inicio), fim: new Date(l.fim), moradorNome: l.morador_nome, apartamento: l.apartamento
+    })
+  });
 }
 
 export type ErroDaDecisao = 'sem-permissao' | 'nao-encontrado' | 'ja-decidido' | 'prazo-vencido' | 'sem-observacao';

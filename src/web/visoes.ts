@@ -5,6 +5,7 @@ import type { DetalheDeAgendamento, ItemDeLista, OcupacaoVisivel } from '../agen
 import type { PedidoNaFila, RegistroDeDecisao } from '../aprovacao.ts';
 import type { Aviso } from '../avisos.ts';
 import type { PessoaDaLista } from '../convites.ts';
+import type { Pagina } from '../dominio/paginacao.ts';
 import type { PapelDoApp } from '../pessoas.ts';
 import { referenciaDoPedido, type LinkDaPortaria } from '../dominio/avisos.ts';
 import { blocosDoDia, diasDaJanela, ehProximo, ocupa, podeCancelar, prazoDeAprovacao, rotuloDoEstado } from '../dominio/agenda.ts';
@@ -56,6 +57,15 @@ export function comSeletorDePapel(html: string, ativo: PapelDoApp): string {
   // Só as telas com a casca do app (topo e abas) levam o seletor; erro e entrada não.
   const marca = '<main class="cel-conteudo">';
   return html.includes('<header class="cel-topo">') && html.includes(marca) ? html.replace(marca, `${seletor}\n${marca}`) : html;
+}
+
+/** Anterior e próxima, com a página atual. Some quando a lista cabe numa página só. O endereço leva só o que a tela já filtra, mais o número da página. */
+function navegacaoDePaginas(p: { pagina: number; totalPaginas: number }, caminho: string, extra: Record<string, string> = {}): string {
+  if (p.totalPaginas <= 1) return '';
+  const href = (n: number) => `${caminho}?${new URLSearchParams({ ...extra, pagina: String(n) }).toString()}`;
+  const anterior = p.pagina > 1 ? `<a class="btn btn-pequeno" rel="prev" href="${esc(href(p.pagina - 1))}">Anterior</a>` : '<span></span>';
+  const proxima = p.pagina < p.totalPaginas ? `<a class="btn btn-pequeno" rel="next" href="${esc(href(p.pagina + 1))}">Próxima</a>` : '<span></span>';
+  return `<nav class="paginas" aria-label="Páginas">${anterior}<span class="num">Página ${p.pagina} de ${p.totalPaginas}</span>${proxima}</nav>`;
 }
 
 export function telaEntrar(o: { erro?: string; email?: string } = {}): string {
@@ -181,8 +191,9 @@ const seloDoEstado = (estado: string, fim: Date, agora: Date) => {
   return `<span class="selo selo-${r.tom}">${esc(r.texto)}</span>`;
 };
 
-export function telaMeus(o: { itens: ItemDeLista[]; visao: 'meus' | 'apto'; apartamento: string; agora: Date; naoLidos?: number }): string {
-  const { itens, visao, agora } = o;
+export function telaMeus(o: { itens: Pagina<ItemDeLista>; visao: 'meus' | 'apto'; apartamento: string; agora: Date; naoLidos?: number }): string {
+  const { visao, agora } = o;
+  const itens = o.itens.itens;
   const proximos = itens.filter((i) => ehProximo(i.estado, i.fim, agora)).sort((x, y) => x.inicio.getTime() - y.inicio.getTime());
   const anteriores = itens.filter((i) => !ehProximo(i.estado, i.fim, agora)).sort((x, y) => y.inicio.getTime() - x.inicio.getTime());
   const linha = (i: ItemDeLista) => {
@@ -204,7 +215,7 @@ export function telaMeus(o: { itens: ItemDeLista[]; visao: 'meus' | 'apto'; apar
   const seg = `<div class="segmentado" role="tablist"><a href="/morador/meus"${visao === 'meus' ? ' class="ativo" aria-current="page"' : ''}>Meus</a><a href="/morador/meus?visao=apto"${visao === 'apto' ? ' class="ativo" aria-current="page"' : ''}>Apto ${esc(o.apartamento)}</a></div>`;
   return pagina('Agendamentos', appCelular({
     titulo: 'Agendamentos',
-    conteudo: `${seg}<div class="mo-espaco"></div>${corpo}`,
+    conteudo: `${seg}<div class="mo-espaco"></div>${corpo}${navegacaoDePaginas(o.itens, '/morador/meus', visao === 'apto' ? { visao } : {})}`,
     rodape: `<a class="btn btn-primario btn-grande" href="/morador/agendar">${icone('mais', 18)}Agendar a Quadra</a>`,
     abas: abasDoMorador('meus', o.naoLidos)
   }));
@@ -272,8 +283,8 @@ const ICONE_DO_AVISO: Record<string, string> = { 'prazo-1h': 'alerta', aprovado:
 
 export type FolhaDaPortaria = LinkDaPortaria & { telefone: string };
 
-export function telaAvisos(o: { avisos: Aviso[]; naoLidos: number; portariaConfigurada: boolean; folha?: FolhaDaPortaria }): string {
-  const cartoes = o.avisos.map((v) => {
+export function telaAvisos(o: { avisos: Pagina<Aviso>; naoLidos: number; portariaConfigurada: boolean; folha?: FolhaDaPortaria }): string {
+  const cartoes = o.avisos.itens.map((v) => {
     let acoes = '';
     if (v.agendamentoId) acoes += `<form method="post" action="/morador/avisos/${esc(v.id)}/abrir"><button class="btn btn-pequeno" type="submit">Ver Agendamento</button></form>`;
     if (v.tipo === 'prazo-1h' && v.agendamentoPendente && v.agendamentoId && o.portariaConfigurada) {
@@ -293,7 +304,7 @@ export function telaAvisos(o: { avisos: Aviso[]; naoLidos: number; portariaConfi
     : '';
   return pagina('Avisos', appCelular({
     titulo: 'Avisos', subtitulo: o.naoLidos ? plural(o.naoLidos, 'aviso novo', 'avisos novos') : 'Tudo em dia',
-    conteudo: `${lerTodos}<div class="mo-avisos">${o.avisos.length ? cartoes : vazio}</div>${folha}`,
+    conteudo: `${lerTodos}<div class="mo-avisos">${o.avisos.total ? cartoes : vazio}</div>${navegacaoDePaginas(o.avisos, '/morador/avisos')}${folha}`,
     abas: abasDoMorador('avisos', o.naoLidos)
   }));
 }
@@ -322,23 +333,26 @@ export type FolhaDeMoradores =
   | { tipo: 'cadastro'; rascunho: { nome: string; email: string; apartamento: string }; erro?: string }
   | { tipo: 'pessoa'; pessoa: PessoaDaLista; erro?: string };
 
-export function telaMoradores(o: { pessoas: PessoaDaLista[]; pendentes: number; euId?: string; feito?: FeitoDeMoradores; folha?: FolhaDeMoradores }): string {
+export function telaMoradores(o: { pessoas: Pagina<PessoaDaLista>; pendentes: number; euId?: string; feito?: FeitoDeMoradores; folha?: FolhaDeMoradores }): string {
+  // Ao abrir e fechar a folha de uma pessoa, a lista volta para a mesma página.
+  const naPagina = o.pessoas.pagina > 1 ? `&pagina=${o.pessoas.pagina}` : '';
+  const voltar = o.pessoas.pagina > 1 ? `/aprovador/moradores?pagina=${o.pessoas.pagina}` : '/aprovador/moradores';
   const linha = (p: PessoaDaLista) => {
     const situacao = p.entrou ? 'Já entrou no app' : '';
     const texto = [p.aprovador ? 'Aprovador' : '', p.apartamento ? `Apto ${p.apartamento}` : '', situacao].filter(Boolean).join(' · ');
     const selo = p.convite === 'pendente' ? '<span class="selo selo-alerta">Convite pendente</span>' : p.convite === 'vencido' ? '<span class="selo selo-perigo">Convite vencido</span>' : '';
-    return `<li><a href="/aprovador/moradores?pessoa=${esc(p.id)}" class="cel-lista-linha"><span class="cel-lista-meio"><strong>${esc(p.nome)}</strong><small>${esc(texto)}</small></span><span class="cel-lista-dir">${selo}</span>${icone('avancar', 18)}</a></li>`;
+    return `<li><a href="/aprovador/moradores?pessoa=${esc(p.id)}${esc(naPagina)}" class="cel-lista-linha"><span class="cel-lista-meio"><strong>${esc(p.nome)}</strong><small>${esc(texto)}</small></span><span class="cel-lista-dir">${selo}</span>${icone('avancar', 18)}</a></li>`;
   };
-  const porApartamento = (a: PessoaDaLista, b: PessoaDaLista) => (a.apartamento ?? '').localeCompare(b.apartamento ?? '', 'pt-BR', { numeric: true }) || a.nome.localeCompare(b.nome, 'pt-BR');
-  const aprovadores = o.pessoas.filter((p) => p.aprovador).sort(porApartamento);
-  const moradores = o.pessoas.filter((p) => !p.aprovador).sort(porApartamento);
+  // A consulta já entrega a página ordenada: Aprovadores primeiro, depois por Apartamento.
+  const aprovadores = o.pessoas.itens.filter((p) => p.aprovador);
+  const moradores = o.pessoas.itens.filter((p) => !p.aprovador);
   const grupo = (titulo: string, lista: PessoaDaLista[]) => lista.length ? `<h2 class="cel-lista-titulo">${titulo}</h2><ul class="cel-lista">${lista.map(linha).join('')}</ul>` : '';
   const aviso = o.feito ? `<p class="${AVISO_DA_LISTA[o.feito][0]}" role="${AVISO_DA_LISTA[o.feito][0] === 'alerta-ok' ? 'status' : 'alert'}">${AVISO_DA_LISTA[o.feito][1]}</p>` : '';
 
   let folha = '';
   if (o.folha?.tipo === 'cadastro') {
     const r = o.folha.rascunho;
-    folha = `<div class="folha-fundo" role="dialog" aria-modal="true" aria-label="Cadastrar Morador"><a class="folha-fora" href="/aprovador/moradores" aria-label="Fechar"></a>
+    folha = `<div class="folha-fundo" role="dialog" aria-modal="true" aria-label="Cadastrar Morador"><a class="folha-fora" href="${voltar}" aria-label="Fechar"></a>
 <div class="folha"><span class="folha-alca" aria-hidden="true"></span><h2>Cadastrar Morador</h2>
 <form method="post" action="/aprovador/moradores">${o.folha.erro ? `<p class="erro-geral" role="alert">${esc(o.folha.erro)}</p>` : ''}
 <div class="campo"><label for="ap-nome">Nome completo</label><input id="ap-nome" name="nome" type="text" autocomplete="off" value="${esc(r.nome)}"></div>
@@ -357,15 +371,15 @@ export function telaMoradores(o: { pessoas: PessoaDaLista[]; pendentes: number; 
 <form method="post" action="/aprovador/moradores/${esc(p.id)}/papel/tirar"><button type="submit" class="btn btn-perigo btn-grande btn-bloco"${eleMesmo ? ' disabled' : ''}>Tirar o papel de Aprovador</button></form>${eleMesmo ? '<p class="ap-nota">Você não pode tirar o próprio papel. Peça a outro Aprovador.</p>' : ''}`
       : `<p class="ap-nota">Dar o papel de Aprovador passa esta pessoa a decidir pedidos. Aprovadores não agendam a Quadra.</p>
 <form method="post" action="/aprovador/moradores/${esc(p.id)}/papel/dar"><button type="submit" class="btn btn-primario btn-grande btn-bloco">${icone('check', 18)}Dar o papel de Aprovador</button></form>`;
-    folha = `<div class="folha-fundo" role="dialog" aria-modal="true" aria-label="${esc(p.nome)}"><a class="folha-fora" href="/aprovador/moradores" aria-label="Fechar"></a>
+    folha = `<div class="folha-fundo" role="dialog" aria-modal="true" aria-label="${esc(p.nome)}"><a class="folha-fora" href="${voltar}" aria-label="Fechar"></a>
 <div class="folha"><span class="folha-alca" aria-hidden="true"></span><h2>${esc(p.nome)}</h2>
 <p><strong>${p.aprovador ? 'Aprovador' : 'Morador'}</strong> · ${p.apartamento ? `Apto ${esc(p.apartamento)}` : 'Não mora no Condomínio'}</p><p>${esc(p.email)}</p>
-<p>${p.entrou ? 'Já entrou no app.' : 'Ainda não criou a senha.'}</p>${o.folha.erro ? `<p class="erro-geral" role="alert">${esc(o.folha.erro)}</p>` : ''}${papel}${reenviar}<a class="btn btn-grande btn-bloco" href="/aprovador/moradores">Fechar</a></div></div>`;
+<p>${p.entrou ? 'Já entrou no app.' : 'Ainda não criou a senha.'}</p>${o.folha.erro ? `<p class="erro-geral" role="alert">${esc(o.folha.erro)}</p>` : ''}${papel}${reenviar}<a class="btn btn-grande btn-bloco" href="${voltar}">Fechar</a></div></div>`;
   }
-  const subtitulo = `${plural(moradores.length, 'Morador cadastrado', 'Moradores cadastrados')} e ${plural(aprovadores.length, 'Aprovador', 'Aprovadores')}`;
+  const subtitulo = plural(o.pessoas.total, 'pessoa cadastrada', 'pessoas cadastradas');
   return pagina('Moradores', appCelular({
     titulo: 'Moradores', subtitulo,
-    conteudo: aviso + grupo('Aprovadores', aprovadores) + grupo('Moradores', moradores) + folha,
+    conteudo: aviso + grupo('Aprovadores', aprovadores) + grupo('Moradores', moradores) + navegacaoDePaginas(o.pessoas, '/aprovador/moradores') + folha,
     rodape: `<a class="btn btn-primario btn-grande" href="/aprovador/moradores?cadastrar=1">${icone('mais', 18)}Cadastrar Morador</a>`,
     abas: abasDoAprovador('moradores', o.pendentes)
   }));
@@ -391,8 +405,8 @@ export function telaConviteInvalido(mensagem: string): string {
 
 const TRECHO_DO_PEDIDO = (i: Date, f: Date) => `${diaCurto(localDe(i).dia)} · ${hhmm(localDe(i).minutos)}–${hhmm(localDe(f).minutos)}`;
 
-export function telaPendentes(o: { fila: PedidoNaFila[]; agora: Date }): string {
-  const cartoes = o.fila.map((p) => {
+export function telaPendentes(o: { fila: Pagina<PedidoNaFila>; agora: Date }): string {
+  const cartoes = o.fila.itens.map((p) => {
     const urgente = p.prazo.getTime() - o.agora.getTime() < 24 * 3600_000;
     const minutos = Math.round((p.fim.getTime() - p.inicio.getTime()) / 60000);
     return `<a class="ap-pedido${urgente ? ' urgente' : ''}" href="/aprovador/pedidos/${esc(p.id)}"><header><strong>${esc(TRECHO_DO_PEDIDO(p.inicio, p.fim))}</strong><span class="ap-dur num">${duracaoTexto(minutos)}</span></header>
@@ -402,17 +416,17 @@ export function telaPendentes(o: { fila: PedidoNaFila[]; agora: Date }): string 
   const vazio = '<section class="cartao mo-card"><h3>Nenhum pedido pendente</h3><p>Quando um Morador pedir a Quadra por mais de três horas, o pedido aparece aqui, do prazo mais curto para o mais longo.</p></section>';
   return pagina('Pendentes', appCelular({
     titulo: 'Pendentes',
-    subtitulo: o.fila.length ? `${plural(o.fila.length, 'pedido espera', 'pedidos esperam')} decisão, ordenados pelo prazo` : 'Nada esperando decisão',
-    conteudo: o.fila.length ? `<div class="ap-lista">${cartoes}</div>` : vazio,
-    abas: abasDoAprovador('pendentes', o.fila.length)
+    subtitulo: o.fila.total ? `${plural(o.fila.total, 'pedido espera', 'pedidos esperam')} decisão, ordenados pelo prazo` : 'Nada esperando decisão',
+    conteudo: o.fila.total ? `<div class="ap-lista">${cartoes}</div>${navegacaoDePaginas(o.fila, '/aprovador/pendentes')}` : vazio,
+    abas: abasDoAprovador('pendentes', o.fila.total)
   }));
 }
 
 const VERBO_DO_REGISTRO = { aprovacao: 'aprovou', recusa: 'recusou', cancelamento: 'cancelou' } as const;
 const SELO_DO_REGISTRO = { aprovacao: ['verde', 'Aprovado'], recusa: ['perigo', 'Recusado'], cancelamento: ['cinza', 'Cancelado'] } as const;
 
-export function telaDecisoes(o: { registros: RegistroDeDecisao[]; pendentes: number }): string {
-  const itens = o.registros.map((r) => {
+export function telaDecisoes(o: { registros: Pagina<RegistroDeDecisao>; pendentes: number }): string {
+  const itens = o.registros.itens.map((r) => {
     const [tom, rotulo] = SELO_DO_REGISTRO[r.tipo];
     const conteudo = `<header><span class="selo selo-${tom}">${rotulo}</span>${r.autoaprovacao ? '<span class="selo selo-alerta">Autoaprovação</span>' : ''}<small>${dataHoraCurta(r.em)}</small></header>
 <p><strong>${esc(r.porNome)}</strong> ${VERBO_DO_REGISTRO[r.tipo]} ${esc(TRECHO_DO_PEDIDO(r.inicio, r.fim))} · ${esc(r.moradorNome.split(' ')[0])}, Apto ${esc(r.apartamento)}</p>${r.observacao ? `<blockquote class="mo-citacao">${esc(r.observacao)}</blockquote>` : ''}`;
@@ -423,7 +437,7 @@ export function telaDecisoes(o: { registros: RegistroDeDecisao[]; pendentes: num
   const vazio = '<section class="cartao mo-card"><h3>Nenhuma decisão ainda</h3><p>Aprovações, recusas e Cancelamentos ficam registrados aqui.</p></section>';
   return pagina('Decisões', appCelular({
     titulo: 'Decisões', subtitulo: 'Quem decidiu ou cancelou, quando e com qual observação.',
-    conteudo: itens ? `<div class="ap-registros">${itens}</div>` : vazio,
+    conteudo: itens ? `<div class="ap-registros">${itens}</div>${navegacaoDePaginas(o.registros, '/aprovador/decisoes')}` : vazio,
     abas: abasDoAprovador('decisoes', o.pendentes)
   }));
 }

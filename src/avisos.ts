@@ -2,6 +2,8 @@
 import { randomUUID } from 'node:crypto';
 import type { Banco } from './banco.ts';
 import type { Config } from './config.ts';
+import type { Pagina } from './dominio/paginacao.ts';
+import { paginar } from './paginacao.ts';
 import { avisoDePrazoDevido, referenciaDoPedido, textoDoAvisoDePrazo } from './dominio/avisos.ts';
 import type { Pessoa } from './pessoas.ts';
 
@@ -10,15 +12,17 @@ export type Aviso = {
   agendamentoId: string | null; agendamentoPendente: boolean;
 };
 
-/** Os avisos de um Morador, do mais recente para o mais antigo. Só os dele. */
-export function avisosDoMorador(db: Banco, pessoaId: string): Aviso[] {
-  const linhas = db.prepare(`SELECT v.id, v.tipo, v.titulo, v.texto, v.lido, v.criado_em, v.agendamento_id, a.estado
-    FROM avisos v LEFT JOIN agendamentos a ON a.id = v.agendamento_id WHERE v.pessoa_id = ? ORDER BY v.criado_em DESC, v.rowid DESC`).all(pessoaId) as
-    { id: string; tipo: string; titulo: string; texto: string; lido: number; criado_em: number; agendamento_id: string | null; estado: string | null }[];
-  return linhas.map((l) => ({
-    id: l.id, tipo: l.tipo, titulo: l.titulo, texto: l.texto, lido: l.lido === 1, em: new Date(l.criado_em),
-    agendamentoId: l.agendamento_id, agendamentoPendente: l.estado === 'pendente'
-  }));
+/** Os avisos de um Morador, do mais recente para o mais antigo, uma página por vez. Só os dele. */
+export function avisosDoMorador(db: Banco, pessoaId: string, pedida: number): Pagina<Aviso> {
+  return paginar<{ id: string; tipo: string; titulo: string; texto: string; lido: number; criado_em: number; agendamento_id: string | null; estado: string | null }, Aviso>(db, {
+    colunas: 'v.id, v.tipo, v.titulo, v.texto, v.lido, v.criado_em, v.agendamento_id, a.estado',
+    de: 'avisos v LEFT JOIN agendamentos a ON a.id = v.agendamento_id WHERE v.pessoa_id = ?',
+    ordem: 'v.criado_em DESC, v.rowid DESC', parametros: [pessoaId], pedida,
+    mapear: (l) => ({
+      id: l.id, tipo: l.tipo, titulo: l.titulo, texto: l.texto, lido: l.lido === 1, em: new Date(l.criado_em),
+      agendamentoId: l.agendamento_id, agendamentoPendente: l.estado === 'pendente'
+    })
+  });
 }
 
 export function naoLidos(db: Banco, pessoaId: string): number {
