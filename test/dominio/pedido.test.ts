@@ -53,6 +53,11 @@ describe('Blocos de 30 minutos', () => {
     assert.equal(r.mensagem, 'Os horários seguem Blocos de 30 minutos. Use 18:30 no lugar de 18:17.');
   });
 
+  test('a sugestão nunca passa do fechamento (23:59 não vira 24:00)', () => {
+    const r = recusa(pedir('2026-12-30', '21:00', '23:59'));
+    assert.equal(r.mensagem, 'Os horários seguem Blocos de 30 minutos. Use 22:00 no lugar de 23:59.');
+  });
+
   test('o fim também precisa ser fronteira de Bloco', () => {
     const r = recusa(pedir('2026-12-30', '18:00', '19:10'));
     assert.equal(r.mensagem, 'Os horários seguem Blocos de 30 minutos. Use 19:00 no lugar de 19:10.');

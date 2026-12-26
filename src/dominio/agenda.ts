@@ -74,7 +74,7 @@ export function validarPedido(pedido: Pedido, agora: Date, cfg: Config): PedidoV
 
   if (ini % cfg.bloco || fim % cfg.bloco) {
     const [torto, texto] = ini % cfg.bloco ? [ini, pedido.ini] : [fim, pedido.fim];
-    const sugestao = Math.round(torto / cfg.bloco) * cfg.bloco;
+    const sugestao = Math.min(Math.round(torto / cfg.bloco) * cfg.bloco, cfg.fecha);
     return no('fora-bloco', `Os horários seguem Blocos de ${cfg.bloco} minutos. Use ${hhmm(sugestao)} no lugar de ${texto}.`);
   }
   if (fim <= ini) return no('ordem', 'O fim precisa ser depois do início.');
