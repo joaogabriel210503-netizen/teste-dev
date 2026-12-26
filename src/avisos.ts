@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Banco } from './banco.ts';
 import type { Config } from './config.ts';
-import { avisoDePrazoDevido, textoDoAvisoDePrazo } from './dominio/avisos.ts';
+import { avisoDePrazoDevido, referenciaDoPedido, textoDoAvisoDePrazo } from './dominio/avisos.ts';
 import type { Pessoa } from './pessoas.ts';
 
 export type Aviso = {
@@ -40,7 +40,7 @@ export function lerTodos(db: Banco, pessoaId: string): void {
 /** Os dados do pedido para falar com a Portaria. Só o Morador responsável, e só enquanto o pedido está pendente. */
 export function pedidoParaPortaria(db: Banco, pessoa: Pessoa, id: string): { nome: string; apartamento: string; referencia: string; inicio: Date } | null {
   const l = db.prepare("SELECT inicio, apartamento FROM agendamentos WHERE id = ? AND morador_id = ? AND estado = 'pendente'").get(id, pessoa.id) as { inicio: number; apartamento: string } | undefined;
-  return l ? { nome: pessoa.nome, apartamento: l.apartamento, referencia: id.slice(0, 8).toUpperCase(), inicio: new Date(l.inicio) } : null;
+  return l ? { nome: pessoa.nome, apartamento: l.apartamento, referencia: referenciaDoPedido(id), inicio: new Date(l.inicio) } : null;
 }
 
 /**

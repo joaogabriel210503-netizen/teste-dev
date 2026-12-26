@@ -233,6 +233,49 @@ describe('quando o aviso de 1h não aparece', () => {
   });
 });
 
+describe('Portaria e referência no detalhe do pedido', () => {
+  let app: App;
+  before(async () => { app = await iniciar({ portaria: PORTARIA }); });
+  after(() => { app.fechar(); });
+
+  test('o Morador responsável vê a referência e o botão da Portaria; o outro Morador do Apartamento vê só a referência', async () => {
+    const marina = (await app.entrar('marina@exemplo.com')).cookie;
+    const rafael = (await app.entrar('rafael@exemplo.com')).cookie;
+    const id = idDe((await pedirLongo(app, marina, '2027-01-06')).local);
+
+    const dono = await app.pedir(`/morador/agendamentos/${id}`, { cookie: marina });
+    assert.ok(dono.texto.includes(`<small>${referencia(id)}</small>`), 'a referência da mensagem da Portaria aparece na ficha');
+    assert.ok(dono.texto.includes(`href="/morador/avisos?portaria=${id}"`));
+    assert.match(dono.texto, /Falar com a Portaria/);
+
+    const outro = await app.pedir(`/morador/agendamentos/${id}`, { cookie: rafael });
+    assert.ok(outro.texto.includes(`<small>${referencia(id)}</small>`));
+    assert.ok(!outro.texto.includes('Falar com a Portaria'), 'só o responsável fala sobre o pedido');
+  });
+
+  test('o Aprovador vê a mesma referência no pedido, para cruzar com a mensagem da Portaria', async () => {
+    const helena = (await app.entrar('helena@exemplo.com')).cookie;
+    const id = (app.db.prepare("SELECT id FROM agendamentos WHERE estado = 'pendente'").get() as { id: string }).id;
+    const { texto } = await app.pedir(`/aprovador/pedidos/${id}`, { cookie: helena });
+    assert.ok(texto.includes(`<small>${referencia(id)}</small>`));
+  });
+
+  test('pedido já decidido não chama a Portaria, e sem número configurado o botão some', async () => {
+    const marina = (await app.entrar('marina@exemplo.com')).cookie;
+    const helena = (await app.entrar('helena@exemplo.com')).cookie;
+    const id = (app.db.prepare("SELECT id FROM agendamentos WHERE estado = 'pendente'").get() as { id: string }).id;
+    await app.pedir(`/aprovador/pedidos/${id}/aprovar`, { cookie: helena, corpo: {} });
+    assert.ok(!(await app.pedir(`/morador/agendamentos/${id}`, { cookie: marina })).texto.includes('Falar com a Portaria'));
+
+    const semNumero = await iniciar();
+    try {
+      const m = (await semNumero.entrar('marina@exemplo.com')).cookie;
+      const outro = idDe((await pedirLongo(semNumero, m, '2027-01-06')).local);
+      assert.ok(!(await semNumero.pedir(`/morador/agendamentos/${outro}`, { cookie: m })).texto.includes('Falar com a Portaria'));
+    } finally { semNumero.fechar(); }
+  });
+});
+
 describe('Portaria sem número configurado', () => {
   test('o botão "Falar com a Portaria" não aparece', async () => {
     const app = await iniciar();

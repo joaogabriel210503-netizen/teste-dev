@@ -4,7 +4,7 @@ import type { Pessoa } from '../pessoas.ts';
 import type { DetalheDeAgendamento, ItemDeLista, OcupacaoVisivel } from '../agendamentos.ts';
 import type { PedidoNaFila, RegistroDeDecisao } from '../aprovacao.ts';
 import type { Aviso } from '../avisos.ts';
-import type { LinkDaPortaria } from '../dominio/avisos.ts';
+import { referenciaDoPedido, type LinkDaPortaria } from '../dominio/avisos.ts';
 import { blocosDoDia, diasDaJanela, ehProximo, ocupa, podeCancelar, prazoDeAprovacao, rotuloDoEstado } from '../dominio/agenda.ts';
 import { dataHoraCurta, diaCurto, diaExtenso, diaMes, diaValido, duracaoTexto, faltaTexto, hhmm, horaCurta, instanteDe, localDe, minutosDe } from '../dominio/tempo.ts';
 import { esc, icone, plural } from './html.ts';
@@ -198,20 +198,21 @@ export function telaMeus(o: { itens: ItemDeLista[]; visao: 'meus' | 'apto'; apar
   }));
 }
 
-export type OpcoesDoDetalhe = { agora: Date; pessoaId: string; cfg: Config; abrirCancelamento?: boolean; erro?: string; feito?: 'cancelado' | 'pendente'; naoLidos?: number };
+export type OpcoesDoDetalhe = { agora: Date; pessoaId: string; cfg: Config; abrirCancelamento?: boolean; erro?: string; feito?: 'cancelado' | 'pendente'; naoLidos?: number; portariaConfigurada?: boolean };
 
 export function telaAgendamento(a: DetalheDeAgendamento, o: OpcoesDoDetalhe): string {
   const { agora } = o;
   const l = localDe(a.inicio);
   const minutos = Math.round((a.fim.getTime() - a.inicio.getTime()) / 60000);
-  const ficha = `<section class="mo-ficha"><div class="mo-ficha-topo">${seloDoEstado(a.estado, a.fim, agora)}</div>
+  const referencia = a.justificativa !== null ? `<small>${referenciaDoPedido(a.id)}</small>` : '';
+  const ficha = `<section class="mo-ficha"><div class="mo-ficha-topo">${seloDoEstado(a.estado, a.fim, agora)}${referencia}</div>
 <h2 class="mo-quando">${esc(diaExtenso(l.dia))}</h2><p class="mo-horas num">${hhmm(l.minutos)} – ${hhmm(localDe(a.fim).minutos)} <span>${duracaoTexto(minutos)}</span></p>
 <dl class="mo-dl"><div><dt>Responsável</dt><dd>${esc(a.moradorNome)}${a.moradorId === o.pessoaId ? ' (você)' : ''}</dd></div><div><dt>Apartamento</dt><dd>${esc(a.apartamento)}</dd></div></dl></section>`;
 
   let cartoes = '';
   if (a.estado === 'pendente' && a.prazo) {
     cartoes += `<section class="cartao mo-card mo-prazo"><h3>${icone('relogio', 18)}Prazo de Aprovação</h3><p class="mo-prazo-data num">${dataHoraCurta(a.prazo)} <span>${faltaTexto(agora, a.prazo)}</span></p>
-<p>Os Blocos já estão reservados para você. Sem decisão até esse momento, o pedido é tratado como negado e os Blocos voltam a ficar livres.${a.prazoAjuste ? ` O prazo foi ajustado ao Expediente da administração (${esc(a.prazoAjuste)}).` : ''}</p></section>`;
+<p>Os Blocos já estão reservados para você. Sem decisão até esse momento, o pedido é tratado como negado e os Blocos voltam a ficar livres.${a.prazoAjuste ? ` O prazo foi ajustado ao Expediente da administração (${esc(a.prazoAjuste)}).` : ''}</p>${a.moradorId === o.pessoaId && o.portariaConfigurada ? `<a class="btn btn-pequeno btn-primario" href="/morador/avisos?portaria=${esc(a.id)}">${icone('whatsapp', 16)}Falar com a Portaria</a>` : ''}</section>`;
   }
   if (a.justificativa) cartoes += `<section class="cartao mo-card"><h3>Justificativa</h3><p>${esc(a.justificativa)}</p></section>`;
   if (a.decisao) {
@@ -333,7 +334,7 @@ export function telaPedido(a: DetalheDeAgendamento, o: { agora: Date; pendentes:
   const l = localDe(a.inicio);
   const minutos = Math.round((a.fim.getTime() - a.inicio.getTime()) / 60000);
   const pendente = a.estado === 'pendente';
-  const ficha = `<section class="mo-ficha"><div class="mo-ficha-topo">${seloDoEstado(a.estado, a.fim, o.agora)}</div>
+  const ficha = `<section class="mo-ficha"><div class="mo-ficha-topo">${seloDoEstado(a.estado, a.fim, o.agora)}<small>${referenciaDoPedido(a.id)}</small></div>
 <h2 class="mo-quando">${esc(diaExtenso(l.dia))}</h2><p class="mo-horas num">${hhmm(l.minutos)} – ${hhmm(localDe(a.fim).minutos)} <span>${duracaoTexto(minutos)}</span></p>
 <dl class="mo-dl"><div><dt>Morador</dt><dd>${esc(a.moradorNome)}</dd></div><div><dt>Apartamento</dt><dd>${esc(a.apartamento)}</dd></div></dl></section>`;
   let cartoes = `<section class="cartao mo-card"><h3>Justificativa</h3><p>${esc(a.justificativa)}</p></section>`;

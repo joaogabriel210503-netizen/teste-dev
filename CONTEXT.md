@@ -52,6 +52,9 @@ O turno em que a administração do Condomínio atende e decide Aprovações: se
 **Portaria**:
 A portaria do Condomínio. Não usa o app nem decide Aprovações; é só o contato que o Morador procura para cobrar um Agendamento pendente.
 
+**Aviso**:
+Mensagem que o app deixa para um Morador sobre um pedido dele: aprovado, recusado, expirado, ou "vence em 1 hora" (1h antes do Prazo de Aprovação, com o contato da Portaria). Só existe dentro do app: não há WhatsApp, e-mail nem push, e o único canal externo é o link para a Portaria. O Aprovador não recebe Avisos; ele vê a fila de pedidos pendentes.
+
 **Cancelamento**:
 O Morador responsável desfaz o próprio Agendamento, liberando os Blocos. Só é possível até 2 horas antes do início; depois disso o Agendamento segue valendo. A regra vale também para o Agendamento aprovado. Um Agendamento pendente pode ser cancelado a qualquer momento antes da decisão.
 

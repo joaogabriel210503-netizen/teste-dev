@@ -14,6 +14,9 @@ export function textoDoAvisoDePrazo(p: { inicio: Date; prazo: Date }): { titulo:
   };
 }
 
+/** A referência curta do pedido: a que vai na mensagem da Portaria e aparece nas telas, para cruzar as duas. */
+export const referenciaDoPedido = (id: string): string => id.slice(0, 8).toUpperCase();
+
 export type LinkDaPortaria = { url: string; texto: string };
 
 /** A mensagem pronta e o link de WhatsApp. O texto vai codificado na URL. Sem número da Portaria configurado, não há link. */
