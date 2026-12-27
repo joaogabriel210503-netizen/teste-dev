@@ -1,0 +1,10 @@
+{
+  "name": "Jogo Marcado",
+  "short_name": "Jogo Marcado",
+  "description": "Agende a Quadra do condomínio",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#1D2B53",
+  "theme_color": "#1D2B53",
+  "icons": [{ "src": "/assets/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

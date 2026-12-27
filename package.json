@@ -1,0 +1,20 @@
+{
+  "name": "jogo-marcado",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Agendamento da Quadra do condomínio",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/servidor.ts",
+    "semente": "node src/semente.ts",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  }
+}
