@@ -5,6 +5,7 @@ export type Limites = {
   postPorIp: Regra;
   loginFalhasPorEmailEIp: Regra;
   loginFalhasPorIp: Regra;
+  loginFalhasPorEmail: Regra;
   conviteTentativasPorIp: Regra;
   conviteEmailPorAprovador: Regra;
   conviteEmailPorPessoa: Regra;
@@ -17,6 +18,7 @@ export const LIMITES_PADRAO: Limites = {
   postPorIp: { max: 120, janelaMs: MINUTO },
   loginFalhasPorEmailEIp: { max: 5, janelaMs: 15 * MINUTO },
   loginFalhasPorIp: { max: 30, janelaMs: 15 * MINUTO },
+  loginFalhasPorEmail: { max: 30, janelaMs: HORA },
   conviteTentativasPorIp: { max: 20, janelaMs: 15 * MINUTO },
   conviteEmailPorAprovador: { max: 20, janelaMs: HORA },
   conviteEmailPorPessoa: { max: 3, janelaMs: HORA }

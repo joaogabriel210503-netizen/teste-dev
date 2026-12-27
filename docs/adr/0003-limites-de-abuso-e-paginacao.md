@@ -9,8 +9,8 @@ O app tem login, um envio de e-mail (o convite) e listas que crescem com o tempo
 ## Decisão
 
 - **Rate limit em memória** (`src/limitador.ts`), janela deslizante, relógio injetado. Vale por processo, o que basta para um app de um processo só. Recusa com `429` e `Retry-After`.
-  - Login: 5 falhas por e-mail e IP em 15 min, e 30 por IP. A checagem vem **antes** de gastar CPU com o hash da senha, e vale igual para e-mail que não existe (o travamento não revela quem tem conta). Entrar certo zera a contagem do e-mail.
-  - POSTs: 120 por IP por minuto.
+  - Login: 5 falhas por e-mail e IP em 15 min, 30 por IP, e 30 por e-mail em 1 h somando todos os IPs (contra ataque espalhado; custo: quem erra a senha 30 vezes de IPs variados trava a conta por até 1 h). A checagem vem **antes** de gastar CPU com o hash da senha, e vale igual para e-mail que não existe (o travamento não revela quem tem conta). Entrar certo zera a contagem do e-mail.
+  - POSTs: 120 por IP por minuto. O corpo é lido antes de resolver a sessão e o papel, para que a permissão valha no momento da ação.
   - Link de convite: 20 tentativas por IP em 15 min, certas ou erradas.
   - E-mail de convite: 20 por Aprovador por hora, e no máximo 3 reenvios por pessoa por hora, para ninguém ser enchido de e-mail.
 - **O IP** é o do socket. Atrás de proxy reverso, `QUADRA_CONFIAR_PROXY=1` passa a usar o último endereço de `X-Forwarded-For`. Sem a variável, o cabeçalho é ignorado, porque qualquer um o forja.

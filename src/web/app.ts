@@ -144,6 +144,8 @@ export function criarApp(op: Opcoes): RequestListener {
     }
 
     const ip = ipDe(req, op.confiarProxy ?? false);
+    // O corpo é lido antes de saber quem pede: o papel e a sessão valem no momento da ação, não de quando o pedido começou a chegar.
+    let corpo = new URLSearchParams();
     if (metodo === 'POST') {
       const v = limitador.gastar(`post:${ip}`, limites.postPorIp);
       if (!v.ok) return muitasTentativas(res, v);
@@ -152,6 +154,9 @@ export function criarApp(op: Opcoes): RequestListener {
       const tipo = (req.headers['content-type'] ?? '').split(';')[0]?.trim().toLowerCase();
       if (tipo !== TIPO_DO_FORMULARIO) return responder(res, 415, telaErro(415, 'Tipo de conteúdo não aceito.'));
       if (Number(req.headers['content-length'] ?? 0) > MAX_CORPO) return responder(res, 413, telaErro(413, 'Pedido grande demais.'));
+      const lido = await lerCorpo(req);
+      if (!lido) return responder(res, 413, telaErro(413, 'Pedido grande demais.'));
+      corpo = lido;
     }
 
     const pessoa = quemEsta(req);
@@ -163,23 +168,25 @@ export function criarApp(op: Opcoes): RequestListener {
     if (caminho === '/entrar') {
       if (metodo === 'GET') return pessoa ? redirecionar(res, inicioDe(pessoa, papel)) : responder(res, 200, telaEntrar());
       if (metodo === 'POST') {
-        const corpo = await lerCorpo(req);
-        if (!corpo) return responder(res, 413, telaErro(413, 'Pedido grande demais.'));
         const email = corpo.get('email') ?? '';
         const senha = corpo.get('senha') ?? '';
         // Falhas demais travam antes de gastar tempo de CPU com a senha. Vale igual para e-mail que não existe.
         const chaveDaConta = `login:${normalizarEmail(email)}|${ip}`;
         const chaveDoIp = `login-ip:${ip}`;
-        const travado = [limitador.bloqueado(chaveDaConta, limites.loginFalhasPorEmailEIp), limitador.bloqueado(chaveDoIp, limites.loginFalhasPorIp)].find((v) => !v.ok);
+        // Quem usa muitos IPs contra uma conta só passa pelas duas chaves acima, mas não por esta.
+        const chaveDoEmail = `login-email:${normalizarEmail(email)}`;
+        const travado = [limitador.bloqueado(chaveDaConta, limites.loginFalhasPorEmailEIp), limitador.bloqueado(chaveDoIp, limites.loginFalhasPorIp), limitador.bloqueado(chaveDoEmail, limites.loginFalhasPorEmail)].find((v) => !v.ok);
         if (travado && !travado.ok) return muitasTentativas(res, travado);
         const achada = buscarPorEmail(db, email);
         const confere = conferirSenha(senha, achada && achada.senhaHash !== SEM_SENHA ? achada.senhaHash : HASH_FALSO);
         if (!achada || !confere) {
           limitador.gastar(chaveDaConta, limites.loginFalhasPorEmailEIp);
           limitador.gastar(chaveDoIp, limites.loginFalhasPorIp);
+          limitador.gastar(chaveDoEmail, limites.loginFalhasPorEmail);
           return responder(res, 200, telaEntrar({ email, erro: 'E-mail ou senha incorretos. Só Moradores cadastrados por um Aprovador entram no app.' }));
         }
         limitador.zerar(chaveDaConta);
+        limitador.zerar(chaveDoEmail);
         if (!papelInicial(achada)) {
           return responder(res, 200, telaEntrar({ email, erro: 'Esta pessoa não tem acesso ao app no momento.' }));
         }
@@ -206,8 +213,6 @@ export function criarApp(op: Opcoes): RequestListener {
         return quem ? responder(res, 200, telaConvite({ nome: quem.nome, acao: `/convite/${encodeURIComponent(token)}` })) : responder(res, 410, telaConviteInvalido(CONVITE_INVALIDO));
       }
       if (metodo === 'POST') {
-        const corpo = await lerCorpo(req);
-        if (!corpo) return responder(res, 413, telaErro(413, 'Pedido grande demais.'));
         const r = aceitarConvite(db, token, corpo.get('senha') ?? '', corpo.get('confirmacao') ?? '', op.agora());
         if (r.ok) return redirecionar(res, inicioDe(r.pessoa), { 'set-cookie': cookieDeSessao(criarSessao(db, r.pessoa.id, op.agora()), DURACAO_SESSAO_MS / 1000) });
         if (r.status === 410) return responder(res, 410, telaConviteInvalido(r.mensagem));
@@ -228,8 +233,6 @@ export function criarApp(op: Opcoes): RequestListener {
 
     // Troca o papel desta sessão. O servidor só aceita um papel que a pessoa tem, e confere de novo a cada requisição.
     if (caminho === '/papel' && metodo === 'POST') {
-      const corpo = await lerCorpo(req);
-      if (!corpo) return responder(res, 413, telaErro(413, 'Pedido grande demais.'));
       const novo = trocarPapelDaSessao(db, sid, pessoa, corpo.get('papel') ?? '');
       if (!novo) return responder(res, 403, telaErro(403, 'Você não tem esse papel.'));
       return redirecionar(res, inicioDe(pessoa, novo));
@@ -316,8 +319,6 @@ export function criarApp(op: Opcoes): RequestListener {
         }));
       }
       if (metodo === 'POST') {
-        const corpo = await lerCorpo(req);
-        if (!corpo) return responder(res, 413, telaErro(413, 'Pedido grande demais.'));
         // Só dia, início e fim vêm do formulário. Quem agenda e de qual Apartamento vem da sessão.
         const pedido = { dia: corpo.get('dia') ?? '', ini: corpo.get('ini') ?? '', fim: corpo.get('fim') ?? '', justificativa: corpo.get('justificativa') ?? '' };
         const r = agendar(db, pessoa, papel, pedido, op.agora(), config);
@@ -351,8 +352,6 @@ export function criarApp(op: Opcoes): RequestListener {
     }
 
     if (caminho === '/aprovador/moradores' && metodo === 'POST') {
-      const corpo = await lerCorpo(req);
-      if (!corpo) return responder(res, 413, telaErro(413, 'Pedido grande demais.'));
       // Só nome, e-mail e Apartamento vêm do formulário. Papel, senha e estado do convite são do servidor.
       const dados = { nome: corpo.get('nome') ?? '', email: corpo.get('email') ?? '', apartamento: corpo.get('apartamento') ?? '' };
       if (papel === 'aprovador') {
@@ -414,8 +413,6 @@ export function criarApp(op: Opcoes): RequestListener {
 
     const recusa = /^\/aprovador\/pedidos\/([^/]+)\/recusar$/.exec(caminho);
     if (recusa && metodo === 'POST') {
-      const corpo = await lerCorpo(req);
-      if (!corpo) return responder(res, 413, telaErro(413, 'Pedido grande demais.'));
       const idDoPedido = identificador(recusa[1] as string);
       const observacao = corpo.get('obs') ?? '';
       const r = recusar(db, pessoa, papel, idDoPedido, observacao, op.agora());

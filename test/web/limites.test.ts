@@ -196,3 +196,20 @@ describe('o que chega no POST: tipo e tamanho', () => {
     assert.equal((await app.pedir('/morador/agendar', { cookie: marina, corpoBruto: muitos })).status, 413);
   });
 });
+
+describe('login: ataque espalhado por muitos IPs contra uma conta só', () => {
+  const doIp = (n: number) => ({ 'x-forwarded-for': `10.1.${Math.floor(n / 200)}.${n % 200}` });
+
+  test('falhas de IPs diferentes somam por e-mail: depois de 30, até um IP novo com a senha certa é travado', async () => {
+    app = await iniciar({}, { confiarProxy: true });
+    for (let i = 0; i < 30; i++) assert.equal((await errar(app, 'marina@exemplo.com', doIp(i))).status, 200);
+    const travada = await app.pedir('/entrar', { corpo: { email: 'marina@exemplo.com', senha: SENHA }, cabecalhos: doIp(99) });
+    assert.equal(travada.status, 429);
+    assert.equal(travada.cookies.length, 0);
+    // Outra conta, do mesmo IP novo, segue livre.
+    assert.equal((await app.pedir('/entrar', { corpo: { email: 'teodoro@exemplo.com', senha: SENHA }, cabecalhos: doIp(99) })).status, 303);
+
+    adiante(app, 60 * MINUTO + 1000);
+    assert.equal((await app.pedir('/entrar', { corpo: { email: 'marina@exemplo.com', senha: SENHA }, cabecalhos: doIp(99) })).status, 303);
+  });
+});
